@@ -113,6 +113,7 @@ incele ve çalıştır. Sentetik test sonucunu gerçek OCR ölçümü olarak sun
 | [README.md](README.md) | Proje özeti ve kurulum |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Katkı, geliştirme, PR ve inceleme süreci |
 | [AGENTS.md](AGENTS.md) | Codex talimatları ve repository koruma kuralları |
+| [CHANGELOG.md](CHANGELOG.md) | Tarih sırasıyla değişiklik kaydı ve güncel açık konular |
 | [docs/api.md](docs/api.md) | Framework'ten bağımsız API sözleşmesi |
 | [docs/decisions.md](docs/decisions.md) | Mimari ve teknik kararlar |
 | [docs/project-spec.json](docs/project-spec.json) | Yapılandırılmış kapsam ve uygulama durumu |

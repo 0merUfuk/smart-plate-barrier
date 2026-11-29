@@ -35,6 +35,11 @@ Simülasyon'dur; bu sözleşme ayrı route veya uygulama dosyası oluşturmaz.
 Varsayılan okuma isteği sayfa açılışı, kullanıcı yenilemesi ve başarılı mutasyon
 sonrasıdır. Otomatik polling/canlı stream yok; “gerçek zamanlı” etiketi kullanılmaz.
 
+**Kayıtlı sapma (24 Kasım 2026, kullanıcı kararı):** 3D dijital ikizin ileride donanımla
+senkron çalışabilmesi için dashboard `GET /api/state` ucunu 1,5 sn aralıkla otomatik okur.
+Yoklama sekme gizliyken durur, istekler üst üste binmez ve POST istekleri asla otomatik
+tekrarlanmaz. “Gerçek zamanlı” etiketi yine kullanılmaz; header son başarılı okuma zamanını gösterir.
+
 ## Widget ve veri kaynağı haritası
 
 Durum sözlüğü: **IMPLEMENTED** mevcut API/kaynakta var; **DERIVED** yalnız eldeki
@@ -46,20 +51,22 @@ tasarım izlenebilirliğidir; kullanıcıya teknik enum olarak gösterilmez.
 |---|---|---|
 | Mod ve sürüm | IMPLEMENTED | GET /api/health: mode ve version; health başarısı fiziksel cihaz sağlığı değildir |
 | Güncel sanal bariyer | IMPLEMENTED | GET /api/state: barrier; closed → “Kapalı”, open_waiting_clear → “Açık — alan boşluğu bekleniyor” |
-| Donanım/OCR sınırı | IMPLEMENTED | Snapshot'ta mode=simulation, real_ocr=false, physical_hardware=false kaynakta mevcut; alanlar docs/api.md'de ayrıntılı şemalanmamış. Görünür açıklama her durumda “Sentetik demo; fiziksel bariyer bağlı değil”; yeni fiziksel mod varsayılmaz |
+| Donanım/OCR sınırı | IMPLEMENTED | Sabit “Fiziksel bariyer bağlı değil” metni kaldırıldı. Üst başlık ve bariyer kartı GET /api/state device_last_seen değerine göre “Kameradan henüz haber yok” veya “Kameradan son haber: N sn/dk önce” gösterir; rozet kamera haberi varsa “Simülasyon + kamera” olur. device_last_seen heartbeat değildir, “bağlı” iddiası yapılmaz. Snapshot'taki mode/real_ocr/physical_hardware hâlâ sabittir ve gösterimde kullanılmaz |
 | Yüklenen denemeler N | DERIVED | GET /api/state events.length; N≤50. “Yüklenen son N deneme”; toplam DB kaydı veya araç sayısı değil |
 | İzin özeti A / N | DERIVED | events içinde decision=allow sayısı; “Bu kayıtlarda A izin kararı”. N=0 iken oran hesaplanmaz; fiziksel giriş/başarı oranı değildir |
 | İzinli plaka sayısı | DERIVED | allowed_plates.length; listedeki anlık kayıt sayısı, aktif kullanıcı sayısı değil |
 | İzinli liste | IMPLEMENTED | GET /api/state allowed_plates; ekle/sil sonrası snapshot yenilenir |
 | Karar dağılımı | DERIVED | Aynı events penceresinde allow/deny/unreadable/error adetleri; dört adedin toplamı N. “Yüklenen kayıtların karar dağılımı”; trend veya OCR doğruluğu değil |
 | Son kayıt / tablo | IMPLEMENTED | events içindeki decision, plate, confidence, reason, created_at, barrier_action, request_id kaynakta mevcut; ilk öğe en son kaydedilen olaydır. Payload ayrıntıları kanonik belgede tam şemalanmamış |
+| Kamera gözlemleri | IMPLEMENTED | GET /api/state device_observations (son 50, görüntüsüz). Dashboard events ile zamana göre birleştirir, toplam son 50 kayıt; tabloda ve son gözlemde “Kaynak: Kamera / Deneme”. Kamera satırının sanal hareketi “—” gösterilir |
+| Cihaz kaynaklı bariyer durumu | IMPLEMENTED | Cihazın barrier_opened / barrier_closed olayları barrier notunu ve actions'ı günceller; ret ve diğer olaylar değiştirmez |
 | Son yenileme zamanı | DERIVED | İstemcide son başarılı snapshot okuma zamanı; cihazın son bağlantısı veya verinin sürekli güncel olduğu iddiası değil |
 | Yerel arama/karar filtresi | DERIVED | Yalnız eldeki events; “X / N yüklü kayıt eşleşiyor”. Üst özetler ve grafik aynı filtresiz N penceresinde kalır |
 | Tüm dönem toplamları / günlük-haftalık karşılaştırma | PROPOSED | Tam geçmiş, zaman filtresi, sayfalama veya aggregate sözleşmesi gerekir; bu sürümde gösterilmez |
-| Gerçek OCR, kamera, cihaz heartbeat'i ve fiziksel bariyer telemetrisi | PROPOSED | Python/OCR/firmware alan sahipleriyle sözleşme ve gerçek entegrasyon doğrulaması gerekir; uygulanmış sayılmaz |
+| Cihaz heartbeat'i (canlı bağlantı), OCR model sağlığı ve gerçek mod bayrakları | PROPOSED | Python/OCR/firmware alan sahipleriyle sözleşme ve gerçek entegrasyon doğrulaması gerekir; uygulanmış sayılmaz |
 | Doluluk, gelir, rezervasyon, gerçekleşmiş araç giriş/çıkış sayısı | UNAVAILABLE | Veri modeli ve doğrulanmış olay yok; kart, yüzde veya sahte demo sayısı eklenmez |
 
-`events` en son 50 kaydedilmiş gözlemdir, tüm HTTP çağrıları değildir. Tekrar
+`events` en son 50 kaydedilmiş sentetik gözlemdir (dashboard bunu kamera gözlemleriyle birleştirip yine en fazla 50 kayıt gösterir), tüm HTTP çağrıları değildir. Tekrar
 istek yeni kayıt üretmediği için bu pencereden tekrar/duplicate oranı çıkarılmaz.
 N=50 olması tüm geçmişin geldiğini göstermez; filtre boşluğu tüm DB'de yokluk
 anlamına gelmez. `actions` son 20 sanal hareketi sağlar; N ile aynı pencereyi

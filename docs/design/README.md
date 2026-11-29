@@ -2,7 +2,7 @@
 
 18 Ekim 2026. Bu dizin, yetkilendirilmiş frontend tasarım ve uygulama işleri için
 bağlayıcı görsel kaynaktır. Belgeler hedef arayüzü tanımlar. Repository'de Next.js
-temeli ve görsel kabuk vardır; mevcut Python demo API'sine bağlı değildir. Bu
+temeli vardır ve 24 Kasım 2026'dan beri FastAPI demo uçlarına bağlıdır. Bu
 tasarım belgeleri API sözleşmesini veya backend işlevini değiştirmez.
 
 ## Görsel temel ve kanıt sınırı
@@ -31,7 +31,7 @@ repository'ye kopyalanmaz; atıf yeniden kullanım lisansı değildir.
 | Karar | Durum |
 |---|---|
 | Parkora kompozisyonuna sadakat; açık mod, full-bleed, çerçevesiz navigasyon ve bağımsız kartlar | Onaylı, zorunlu |
-| Next.js + React + TypeScript + Tailwind CSS; web/ içinde frontend | Temel kurulum ve görsel kabuk uygulanmış; demo entegrasyonu yapılmamış |
+| Next.js + React + TypeScript + Tailwind CSS; web/ içinde frontend | Uygulandı; 24 Kasım 2026'da FastAPI demo uçlarına Next.js rewrites ile bağlandı (cihaz uçları hariç) |
 | Semantik tokenların sayısal değerleri, breakpoint'ler ve Overview yerleşimi | Bu belgelerde incelemeye sunulan uygulama önerisi; referanstan ölçülmedi |
 | Fiziksel bariyer, gerçek OCR, global raporlama | Bu tasarımın uygulanmış işlevleri değil |
 
