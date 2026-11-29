@@ -48,7 +48,7 @@ python3 -m backend.server
 ## Doğrulama ve Testler
 
 ```bash
-# 1. Standart Python birim testleri (54 test)
+# 1. Standart Python birim testleri (59 test)
 python3 -m unittest discover -s tests -v
 
 # 2. OCR ve FastAPI testleri (Sanal ortamda tüm testler)
@@ -58,7 +58,7 @@ python3 -m unittest discover -s tests -v
 cd web && npm test && npm run lint && npm run typecheck && npm run build
 ```
 
-- **54 Python birim testi** (%96 kod kapsamıyla hatasız geçmektedir).
+- **59 Python birim testi** hatasız geçmektedir (son kapsam ölçümü 54 testle %96 idi).
 - **9 Vitest arayüz testi** (0 lint uyarısı, 0 tip hatası).
 - GitHub Actions CI üzerinde Python 3.10, Python 3.12 ve Rust kontrolleri doğrulanmıştır.
 
@@ -74,14 +74,14 @@ cd web && npm test && npm run lint && npm run typecheck && npm run build
 | `experiments/` | Bounding-box kırpıcı (`crop_plate.py`), örnek üretici ve 10 plakalı simülasyon |
 | `hardware/` | Elektriksel doğrulama notları ve güvenlik sınırları |
 | `docs/` | Entegrasyon rehberi, API sözleşmesi (`api.md`), masaüstü rehberi (`bench-guide.md`) ve teknik kararlar |
-| `tests/` | 54 adet otomatik birim ve entegrasyon testi |
+| `tests/` | 59 adet otomatik birim ve entegrasyon testi |
 
 ## Mimari kararlar
 
-Hedef mimari: ESP32-CAM, Python FastAPI + OpenCV/EasyOCR, SQLite ve web arayüzü.
-Bu demo yalnızca standart Python HTTP adaptörünü çalıştırır. Ağır OCR bağımlılıkları
-ve FastAPI yarınki başlangıç demosu için zorunlu değildir. Sonraki adım aynı karar
-çekirdeğine FastAPI/görüntü alma adaptörü eklemektir; henüz uygulanmadı.
+Mimari: ESP32-CAM, Python FastAPI + OpenCV/FastPlateOCR (ONNX), SQLite ve Next.js
+web dashboard'u. FastAPI adaptörü aynı karar çekirdeğine bağlıdır ve uygulanmıştır;
+EasyOCR karşılaştırma alternatifi olarak tutulur. Bağımlılıksız standart Python HTTP
+demo sunucusu (Mod B) OCR ve FastAPI kurulumu gerektirmeyen prova içindir.
 
 Rust öncelikli firmware adayı, C++ alternatifidir. Kart üzerinde JPEG, Wi-Fi,
 sensör ve servo deneyi yapılmadan dil kararı nihai değildir.

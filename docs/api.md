@@ -1,6 +1,7 @@
 # API sözleşmesi
 
-Yerel taban adresi `http://127.0.0.1:8080` (FastAPI adaptöründe `http://127.0.0.1:8000`).
+Yerel taban adresi FastAPI adaptöründe `http://127.0.0.1:8000` (Next.js dashboard bunu kullanır).
+Eski bağımlılıksız demo sunucusu (`backend/server.py`) `http://127.0.0.1:8080` adresindedir ve yalnızca 1. bölümdeki demo uçlarını sunar.
 
 Sistem iki uç kümesini destekler:
 1. Geriye dönük uyumlu simülasyon ve dashboard demo uçları.
@@ -15,7 +16,7 @@ Maksimum gövde 8192 bayt. Yerel demo tarayıcısı içindir; üretim veya cihaz
 | Yöntem | Yol | İşlev |
 |---|---|---|
 | GET | `/api/health` | Sürüm ve çalışma modu |
-| GET | `/api/state` | İzinli plakalar, sanal durum, son 50 gözlem ve 20 hareket |
+| GET | `/api/state` | İzinli plakalar, bariyer durumu, son 50 sentetik gözlem, son 50 kamera gözlemi ve 20 hareket |
 | POST | `/api/demo/scan` | Sentetik OCR gözlemi |
 | POST | `/api/demo/clear` | Manuel alan boşluğu doğrulaması |
 | POST | `/api/plates/add` | Sentetik izinli plaka ekleme |
@@ -32,6 +33,27 @@ Maksimum gövde 8192 bayt. Yerel demo tarayıcısı içindir; üretim veya cihaz
 - `fault`: `none` / `ocr_error` / `network_timeout`.
 - Yanıt: `decision`, `reason`, `barrier`, `barrier_action`, `duplicate`, `mode`, `created_at`.
 - Tekilleştirme: Aynı `request_id` ve normalize edilmiş aynı veri `duplicate=true` döner. Aynı kimlik farklı veriyle 409 Conflict döner.
+
+### Yanıt alanları (GET /api/state)
+
+- `barrier`: `closed` / `open_waiting_clear`. Sentetik gözlem ve manuel boşluk doğrulamasıyla,
+  ayrıca cihazın `barrier_opened` / `barrier_closed` olaylarıyla güncellenir (bkz. 2. bölüm).
+- `events`: son 50 sentetik gözlem yanıtı, en yeniden eskiye.
+- `actions`: son 20 bariyer hareketi (`open` / `close`), sentetik ve cihaz kaynaklı.
+- `device_observations`: son 50 kamera gözlemi, en yeniden eskiye. Görüntü içermez. Her öğe:
+
+```json
+{"device_id":"esp32-barrier-01","session_id":"boot-1","request_id":"req-00042",
+ "plate":"34DMO01","confidence":0.942,"decision":"allow","reason":"exact_match",
+ "created_at":"2026-11-29T10:00:00.000+00:00"}
+```
+
+- `device_last_seen`: cihazdan gelen son kayıt (gözlem veya olay), yoksa `null`.
+  Biçim: `{"device_id":"esp32-barrier-01","at":"2026-11-29T10:00:00.000+00:00"}`.
+  Heartbeat değildir; cihazın şu an bağlı olduğunu kanıtlamaz.
+
+Kamera gözlemi bariyer durumunu kendisi değiştirmez; kolu cihaz hareket ettirir ve olayla bildirir.
+Dashboard iki listeyi zamana göre birleştirip toplam son 50 kaydı gösterir.
 
 ---
 
@@ -124,6 +146,14 @@ Bariyer donanımının hareket tamamlama, alan algılama veya arıza telemetrisi
 ```
 
 - `event_id` tekilleştirilir; aynı `event_id` tekrar gelirse `duplicate: true` döner ve mükerrer kayıt engellenir.
+- Bariyer durumu `event_type` alanına göre, sanal geçişle aynı kurallarla güncellenir:
+  - `barrier_opened`: bariyer `closed` ise `open_waiting_clear` olur, `open` hareketi kaydedilir.
+  - `barrier_closed`: bariyer `open_waiting_clear` ise `closed` olur, `close` hareketi kaydedilir.
+    Cihaz bu olayı kendi alan boşluğu doğrulamasından sonra gönderir.
+  - Diğer olaylar (örn. `access_denied`) ve tekrar gelen olaylar durumu değiştirmez; ret açık bariyeri kapatmaz.
+  - `barrier_state` alanı yalnızca kayıt için saklanır, geçişi belirlemez.
+- Yanıt: `{"status":"ok","event_id":"...","duplicate":false,"recorded_at":"...","barrier":"open_waiting_clear","barrier_action":"open"}`.
+  Tekrar yanıtında `barrier` / `barrier_action` yoktur.
 
 ---
 
