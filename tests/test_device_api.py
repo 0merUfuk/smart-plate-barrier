@@ -195,6 +195,95 @@ class DeviceAPITests(unittest.TestCase):
         self.assertEqual(resp_dup.status_code, 200)
         self.assertEqual(resp_dup.json()["duplicate"], True)
 
+    def _event(self, event_id, event_type, barrier_state):
+        payload = {
+            "device_id": "esp32-barrier-01",
+            "session_id": "boot-1",
+            "event_id": event_id,
+            "event_type": event_type,
+            "barrier_state": barrier_state,
+        }
+        resp = self.client.post("/api/device/v1/events", json=payload, headers=AUTH_HEADER)
+        self.assertEqual(resp.status_code, 200)
+        return resp.json()
+
+    def _state(self):
+        return self.client.get("/api/state").json()
+
+    def test_device_events_update_barrier_note(self):
+        opened = self._event("evt-a1", "barrier_opened", "open_waiting_clear")
+        self.assertEqual((opened["barrier"], opened["barrier_action"]), ("open_waiting_clear", "open"))
+        state = self._state()
+        self.assertEqual(state["barrier"], "open_waiting_clear")
+        self.assertEqual(state["actions"][0]["action"], "open")
+
+        # Tekrar gelen olay yeni hareket üretmez.
+        self._event("evt-a1", "barrier_opened", "open_waiting_clear")
+        self.assertEqual(len(self._state()["actions"]), 1)
+
+        closed = self._event("evt-a2", "barrier_closed", "closed")
+        self.assertEqual((closed["barrier"], closed["barrier_action"]), ("closed", "close"))
+        state = self._state()
+        self.assertEqual(state["barrier"], "closed")
+        self.assertEqual([a["action"] for a in state["actions"]], ["close", "open"])
+
+    def test_device_denied_event_does_not_close_open_barrier(self):
+        self._event("evt-b1", "barrier_opened", "open_waiting_clear")
+        denied = self._event("evt-b2", "access_denied", "closed")
+        self.assertEqual((denied["barrier"], denied["barrier_action"]), ("open_waiting_clear", "none"))
+        state = self._state()
+        self.assertEqual(state["barrier"], "open_waiting_clear")
+        self.assertEqual(len(state["actions"]), 1)
+
+    def test_device_close_while_closed_is_no_motion(self):
+        closed = self._event("evt-c1", "barrier_closed", "closed")
+        self.assertEqual((closed["barrier"], closed["barrier_action"]), ("closed", "none"))
+        self.assertEqual(self._state()["actions"], [])
+
+    def test_state_includes_device_observations(self):
+        self.assertEqual(self._state()["device_observations"], [])
+        headers = {
+            "Content-Type": "image/jpeg",
+            "X-Device-Id": "esp32-barrier-01",
+            "X-Session-Id": "boot-1",
+            "X-Request-Id": "req-1",
+            **AUTH_HEADER,
+        }
+        resp = self.client.post("/api/device/v1/observations", content=self.jpeg_allowed, headers=headers)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+
+        observations = self._state()["device_observations"]
+        self.assertEqual(len(observations), 1)
+        row = observations[0]
+        self.assertEqual(set(row), {"device_id", "session_id", "request_id", "plate", "confidence",
+                                    "decision", "reason", "created_at"})
+        self.assertEqual(row["request_id"], "req-1")
+        self.assertEqual(row["decision"], body["decision"])
+        self.assertEqual(row["plate"], body["plate"])
+        # Kamera gözlemi bariyer notunu değiştirmez; hareketi kart bildirir.
+        self.assertEqual(self._state()["barrier"], "closed")
+
+    def test_state_reports_latest_device_contact(self):
+        self.assertIsNone(self._state()["device_last_seen"])
+        headers = {
+            "Content-Type": "image/jpeg",
+            "X-Device-Id": "esp32-barrier-01",
+            "X-Session-Id": "boot-1",
+            "X-Request-Id": "req-1",
+            **AUTH_HEADER,
+        }
+        self.client.post("/api/device/v1/observations", content=self.jpeg_allowed, headers=headers)
+        seen = self._state()["device_last_seen"]
+        self.assertEqual(seen["device_id"], "esp32-barrier-01")
+        observed_at = seen["at"]
+
+        # Daha sonra gelen olay da son haber sayılır.
+        event = self._event("evt-d1", "access_denied", "closed")
+        seen = self._state()["device_last_seen"]
+        self.assertEqual(seen["at"], event["recorded_at"])
+        self.assertGreaterEqual(seen["at"], observed_at)
+
     def test_device_auth_x_token_header(self):
         headers = {
             "Content-Type": "image/jpeg",
