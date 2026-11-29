@@ -79,7 +79,7 @@ export function Sidebar() {
           <Icon name={item.icon} /><span className="nav-tooltip">{item.label}</span>
         </a>)}
       </nav>
-      <span className="sidebar-footnote" role="img" aria-label="Yalnızca simülasyon"><Icon name="shield" /></span>
+      <span className="sidebar-footnote" role="img" aria-label="Yalnızca yerel demo"><Icon name="shield" /></span>
     </aside>
     <button ref={trigger} type="button" className="mobile-menu-trigger icon-button" aria-label="Gezinme menüsünü aç" aria-expanded={open} aria-controls="mobile-navigation" aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); setOpen(true); }}><Icon name="menu" /></button>
     <dialog ref={dialog} id="mobile-navigation" className="mobile-navigation" aria-labelledby="navigation-title" onKeyDown={containFocus} onClose={restoreFocus} onCancel={() => setOpen(false)}>
@@ -88,7 +88,7 @@ export function Sidebar() {
       <nav aria-label="Mobil gezinme" className="mobile-links">
         {items.map((item) => <a key={item.id} href={`#${item.id}`} className="mobile-nav-link" aria-current={active === item.id ? "location" : undefined} onClick={() => { destination.current = document.getElementById(item.id); closeMenu(); }}><Icon name={item.icon} /><span>{item.label}</span><Icon name="arrow" /></a>)}
       </nav>
-      <p className="menu-disclaimer">Simülasyon · Fiziksel bariyer bağlı değil.</p>
+      <p className="menu-disclaimer">Yerel demo · Üretim kullanımı için değildir.</p>
     </dialog>
   </>;
 }

@@ -3,8 +3,51 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { API_CONFIG, type BarrierPosition, type DecisionType } from "../lib/api-config";
+import type { AccessEvent, Decision, StateSnapshot } from "../lib/api/types";
+import {
+  ledState,
+  nextBarrierPosition,
+  RED_LED_FLASH_MS,
+  SERVO_TRAVEL_MS,
+  toBarrierPosition,
+  triggersRedLed,
+  type BarrierPosition,
+  type LedState,
+} from "../lib/barrier-state";
 import { Icon } from "./icon";
+
+export type ConnectionStatus = "connecting" | "live" | "offline";
+
+interface DisplayState {
+  barrier: BarrierPosition;
+  event: AccessEvent | null;
+}
+
+interface Barrier3DModelProps {
+  /** Dashboard'un tek veri sahibinden gelen son durum (null: henüz okunmadı). */
+  snapshot: StateSnapshot | null;
+  connection: ConnectionStatus;
+}
+
+const OPEN_ANGLE = -Math.PI / 2; // -90° (Dikey yukarı açık, servo 90°)
+const CLOSED_ANGLE = 0; // 0° (Yatay kapalı, servo 0°)
+const SERVO_SPEED_RAD_PER_S = (Math.PI / 2) / (SERVO_TRAVEL_MS / 1000);
+
+const DECISION_LABELS: Record<Decision, string> = {
+  allow: "İZİN VERİLDİ",
+  deny: "ERİŞİM REDDİ",
+  unreadable: "OKUNAMADI",
+  error: "HATA",
+};
+
+function previewEvent(decision: Decision, plate: string, confidence: number, reason: string): AccessEvent {
+  const now = new Date();
+  const requestId = `preview-${now.getTime()}`;
+  return {
+    id: `preview:${requestId}`, source: "demo", requestId, plate, confidence, decision, reason,
+    barrierAction: "none", createdAt: now.toISOString(),
+  };
+}
 
 function isJSDOM(): boolean {
   return typeof navigator !== "undefined" && navigator.userAgent.includes("jsdom");
@@ -33,107 +76,71 @@ function createTextTexture(text: string, bgColor: string, textColor: string) {
   }
 }
 
-export function Barrier3DModel() {
+export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
 
-  // Bariyer ve sistem durumları
-  const [barrierState, setBarrierState] = useState<BarrierPosition>("closed");
-  const [decision, setDecision] = useState<DecisionType>("idle");
-  const [plateText, setPlateText] = useState<string | null>("34 DMO 01");
-  const [confidence, setConfidence] = useState<number | null>(0.98);
-  const [apiConnected, setApiConnected] = useState<boolean>(false);
-  const [isManualOverride, setIsManualOverride] = useState<boolean>(false);
-  const [lastEventTime, setLastEventTime] = useState<string>("Henüz hareket yok");
+  // Yerel önizleme (null ise canlı veri gösterilir)
+  const [preview, setPreview] = useState<DisplayState | null>(null);
+  const [redFlash, setRedFlash] = useState(false);
+
+  const previewRef = useRef<DisplayState | null>(null);
+  const lastSeenRequestIdRef = useRef<string | null | undefined>(undefined);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Three.js dinamik referansları
   const armPivotRef = useRef<THREE.Group | null>(null);
-  const redLightRef = useRef<THREE.Mesh | null>(null);
-  const greenLightRef = useRef<THREE.Mesh | null>(null);
-  const redPointLightRef = useRef<THREE.PointLight | null>(null);
-  const greenPointLightRef = useRef<THREE.PointLight | null>(null);
-  const isDenyShakingRef = useRef<boolean>(false);
 
-  // Hedef açı (0 = kapalı, 90 derece = açık)
-  const targetAngleRef = useRef<number>(0);
+  // Animasyon döngüsünün okuduğu hedefler (sahne kurulumundan bağımsız)
+  const targetAngleRef = useRef<number>(CLOSED_ANGLE);
+  const ledRef = useRef<LedState>({ green: false, red: false });
 
-  // Açı güncellemesi (Z ekseni etrafında 0° yatay kapalı, -90° yukarı açık)
+  const live: DisplayState | null = snapshot
+    ? { barrier: toBarrierPosition(snapshot.barrier), event: snapshot.events[0] ?? null }
+    : null;
+  const view: DisplayState | null = preview ?? live;
+  const barrier = view?.barrier ?? null;
+  const event = view?.event ?? null;
+
   useEffect(() => {
-    if (barrierState === "open" || barrierState === "opening") {
-      targetAngleRef.current = -Math.PI / 2; // -90° (Dikey Yukarı Açık)
-    } else {
-      targetAngleRef.current = 0; // 0° (Yatay Kapalı)
-    }
-    isDenyShakingRef.current = decision === "deny";
-  }, [barrierState, decision]);
+    previewRef.current = preview;
+  }, [preview]);
 
-  // Işık güncellemesi
+  // Kırmızı LED: firmware gibi karar sonrası 3 sn yanar
+  const flashRed = useCallback(() => {
+    clearTimeout(flashTimerRef.current);
+    setRedFlash(true);
+    flashTimerRef.current = setTimeout(() => setRedFlash(false), RED_LED_FLASH_MS);
+  }, []);
+
+  const stopFlash = useCallback(() => {
+    clearTimeout(flashTimerRef.current);
+    setRedFlash(false);
+  }, []);
+
+  useEffect(() => () => clearTimeout(flashTimerRef.current), []);
+
+  // Kol hedef açısı ve LED durumları
   useEffect(() => {
-    const isGreen = barrierState === "open" || barrierState === "opening" || decision === "allow";
-    const isRed = !isGreen || decision === "deny";
+    targetAngleRef.current = barrier === "open" ? OPEN_ANGLE : CLOSED_ANGLE;
+    ledRef.current = ledState(barrier, redFlash);
+  }, [barrier, redFlash]);
 
-    if (redLightRef.current && redLightRef.current.material instanceof THREE.MeshStandardMaterial) {
-      redLightRef.current.material.emissive.setHex(isRed ? 0xff2222 : 0x220000);
-      redLightRef.current.material.emissiveIntensity = isRed ? 2.5 : 0.1;
-    }
-    if (redPointLightRef.current) {
-      redPointLightRef.current.intensity = isRed ? 2.0 : 0.0;
-    }
-
-    if (greenLightRef.current && greenLightRef.current.material instanceof THREE.MeshStandardMaterial) {
-      greenLightRef.current.material.emissive.setHex(isGreen ? 0x22ff44 : 0x002200);
-      greenLightRef.current.material.emissiveIntensity = isGreen ? 2.8 : 0.1;
-    }
-    if (greenPointLightRef.current) {
-      greenPointLightRef.current.intensity = isGreen ? 2.5 : 0.0;
-    }
-  }, [barrierState, decision]);
-
-  // FastAPI yoklama (Polling) döngüsü
+  // Canlı veride yeni bir ret/okunamadı/hata kaydı gelince kırmızı LED yanar.
+  // İlk yüklemedeki eski kayıt LED yakmaz.
+  const hasSnapshot = snapshot !== null;
+  const latestId = snapshot?.events[0]?.id ?? null;
+  const latestDecision = snapshot?.events[0]?.decision ?? null;
   useEffect(() => {
-    let active = true;
-
-    async function checkApi() {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2000);
-        const res = await fetch(API_CONFIG.STATE_ENDPOINT, {
-          signal: controller.signal,
-          headers: { Authorization: `Bearer ${API_CONFIG.AUTH_TOKEN}` },
-        });
-        clearTimeout(timeoutId);
-
-        if (!active) return;
-        if (res.ok) {
-          const data = await res.json();
-          setApiConnected(true);
-          if (!isManualOverride) {
-            if (data.plate_text) setPlateText(data.plate_text);
-            if (data.confidence !== undefined) setConfidence(data.confidence);
-            if (data.decision) setDecision(data.decision);
-            if (data.barrier_state === "open" || data.barrier_state === "opening") {
-              setBarrierState("open");
-            } else if (data.barrier_state === "closed") {
-              setBarrierState("closed");
-            }
-            setLastEventTime(new Date().toLocaleTimeString("tr-TR"));
-          }
-        } else {
-          setApiConnected(false);
-        }
-      } catch {
-        if (active) setApiConnected(false);
-      }
+    if (!hasSnapshot) return;
+    const seen = lastSeenRequestIdRef.current;
+    lastSeenRequestIdRef.current = latestId;
+    if (seen !== undefined && latestId !== null && latestId !== seen && latestDecision !== null
+        && triggersRedLed(latestDecision) && previewRef.current === null) {
+      flashRed();
     }
-
-    checkApi();
-    const interval = setInterval(checkApi, API_CONFIG.POLL_INTERVAL_MS);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [isManualOverride]);
+  }, [hasSnapshot, latestId, latestDecision, flashRed]);
 
   // Three.js Sahnesi Kurulumu
   useEffect(() => {
@@ -459,19 +466,17 @@ export function Barrier3DModel() {
     // Kırmızı LED (Üst Işık)
     const redLightMat = new THREE.MeshStandardMaterial({
       color: 0xff0000,
-      emissive: 0xff2222,
-      emissiveIntensity: 2.5,
+      emissive: 0x220000,
+      emissiveIntensity: 0.1,
       roughness: 0.2
     });
     const redLight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), redLightMat);
     redLight.position.set(0, 1.82, 0.66);
     totemGroup.add(redLight);
-    redLightRef.current = redLight;
 
-    const redPoint = new THREE.PointLight(0xff2222, 2.0, 3.5);
+    const redPoint = new THREE.PointLight(0xff2222, 0.0, 3.5);
     redPoint.position.set(0, 1.82, 0.8);
     totemGroup.add(redPoint);
-    redPointLightRef.current = redPoint;
 
     // Yeşil LED (Alt Işık)
     const greenLightMat = new THREE.MeshStandardMaterial({
@@ -483,12 +488,10 @@ export function Barrier3DModel() {
     const greenLight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), greenLightMat);
     greenLight.position.set(0, 1.42, 0.66);
     totemGroup.add(greenLight);
-    greenLightRef.current = greenLight;
 
     const greenPoint = new THREE.PointLight(0x22ff44, 0.0, 3.5);
     greenPoint.position.set(0, 1.42, 0.8);
     totemGroup.add(greenPoint);
-    greenPointLightRef.current = greenPoint;
 
     // HC-SR04 Ultrasonik Sensör Gözleri (Metalik İki Silindir)
     const sensorMetalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 });
@@ -519,22 +522,32 @@ export function Barrier3DModel() {
     let animationFrameId: number;
     const clock = new THREE.Clock();
 
+    let appliedLed: LedState | null = null;
+
+    function applyLeds(led: LedState) {
+      redLightMat.emissive.setHex(led.red ? 0xff2222 : 0x220000);
+      redLightMat.emissiveIntensity = led.red ? 2.5 : 0.1;
+      redPoint.intensity = led.red ? 2.0 : 0.0;
+      greenLightMat.emissive.setHex(led.green ? 0x22ff44 : 0x002200);
+      greenLightMat.emissiveIntensity = led.green ? 2.8 : 0.1;
+      greenPoint.intensity = led.green ? 2.5 : 0.0;
+      appliedLed = led;
+    }
+
     function animate() {
       animationFrameId = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
+      // Sekme arka plandayken büyük sıçramaları sınırla
+      const delta = Math.min(clock.getDelta(), 0.1);
 
-      // Bariyer Açısı Yumuşak İnterpolasyon (Lerp - Z ekseninde yukarı dikey hareket)
-      if (armPivotRef.current) {
-        const currentRot = armPivotRef.current.rotation.z;
-        let targetRot = targetAngleRef.current;
-
-        // Ret durumunda küçük titreme efekti
-        if (isDenyShakingRef.current) {
-          targetRot = Math.sin(elapsedTime * 35) * 0.04;
-        }
-
-        armPivotRef.current.rotation.z = THREE.MathUtils.lerp(currentRot, targetRot, 0.08);
+      // Kol, servo gibi sabit hızla hedef açıya gider (~500 ms / 90°), kare hızından bağımsız
+      const arm = armPivotRef.current;
+      if (arm) {
+        const diff = targetAngleRef.current - arm.rotation.z;
+        const maxStep = SERVO_SPEED_RAD_PER_S * delta;
+        arm.rotation.z += Math.max(-maxStep, Math.min(maxStep, diff));
       }
+
+      if (appliedLed !== ledRef.current) applyLeds(ledRef.current);
 
       controls.update();
       renderer.render(scene, camera);
@@ -564,31 +577,34 @@ export function Barrier3DModel() {
     };
   }, []);
 
-  // İnteraktif Test Aksiyonları
-  const handleTestAllow = useCallback(() => {
-    setIsManualOverride(true);
-    setPlateText("34 DMO 01");
-    setConfidence(0.98);
-    setDecision("allow");
-    setBarrierState("open");
-    setLastEventTime(new Date().toLocaleTimeString("tr-TR") + " (Test İzin)");
-  }, []);
+  // Yerel önizleme aksiyonları: aynı bariyer kurallarına uyar, API'ye istek atmaz
+  function previewBase(current: DisplayState | null): DisplayState {
+    return current ?? live ?? { barrier: "closed", event: null };
+  }
 
-  const handleTestDeny = useCallback(() => {
-    setIsManualOverride(true);
-    setPlateText("34 XYZ 99");
-    setConfidence(0.93);
-    setDecision("deny");
-    setBarrierState("closed");
-    setLastEventTime(new Date().toLocaleTimeString("tr-TR") + " (Test Ret)");
-  }, []);
+  function handleTestAllow() {
+    stopFlash();
+    const base = previewBase(preview);
+    setPreview({
+      barrier: nextBarrierPosition(base.barrier, "grant"),
+      event: previewEvent("allow", "34DMO01", 0.98, "exact_match"),
+    });
+  }
 
-  const handleTestClose = useCallback(() => {
-    setIsManualOverride(true);
-    setBarrierState("closed");
-    setDecision("idle");
-    setLastEventTime(new Date().toLocaleTimeString("tr-TR") + " (Bariyer Kapandı)");
-  }, []);
+  function handleTestDeny() {
+    const base = previewBase(preview);
+    // Ret hareket üretmez: açık bariyer kapanmaz, kapalı bariyer açılmaz
+    setPreview({
+      barrier: nextBarrierPosition(base.barrier, "no_grant"),
+      event: previewEvent("deny", "34XYZ99", 0.93, "not_in_allowlist"),
+    });
+    flashRed();
+  }
+
+  function handleTestClear() {
+    const base = previewBase(preview);
+    setPreview({ ...base, barrier: nextBarrierPosition(base.barrier, "clear") });
+  }
 
   const handleResetCamera = useCallback(() => {
     if (cameraRef.current && controlsRef.current) {
@@ -599,47 +615,59 @@ export function Barrier3DModel() {
   }, []);
 
   const handleSyncWithApi = useCallback(() => {
-    setIsManualOverride(false);
-  }, []);
+    stopFlash();
+    setPreview(null);
+  }, [stopFlash]);
+
+  const barrierLabel = barrier === null ? "Bilinmiyor" : barrier === "open" ? "AÇIK (90°) · alan boşluğu bekleniyor" : "KAPALI (0°)";
+  const decisionClass = event === null ? "" : event.decision === "allow" ? "hud-allow" : "hud-deny";
+  const connectionLabel = preview !== null
+    ? "Yerel önizleme · API verisi gösterilmiyor"
+    : connection === "live"
+      ? "FastAPI bağlı (canlı)"
+      : connection === "connecting"
+        ? "API'ye bağlanılıyor"
+        : live
+          ? "API'ye ulaşılamıyor · son bilinen durum"
+          : "API'ye ulaşılamıyor";
 
   return (
     <div className="model3d-wrapper">
       {/* 3D Görsel Üst Bilgi Rozetleri (HUD) */}
       <div className="model3d-hud">
-        <div className="hud-pill">
-          <span className={`status-dot ${barrierState === "open" ? "dot-open" : "dot-closed"}`} />
-          <strong>Bariyer:</strong> {barrierState === "open" ? "AÇIK (90°)" : "KAPALI (0°)"}
+        <div className="hud-pill" data-testid="hud-barrier">
+          <span className={`status-dot ${barrier === "open" ? "dot-open" : "dot-closed"}`} aria-hidden="true" />
+          <strong>Bariyer:</strong> {barrierLabel}
         </div>
 
-        <div className="hud-pill">
-          <strong>Plaka:</strong> {plateText ?? "Okunuyor..."}
-          {confidence && <span className="hud-sub"> (%{Math.round(confidence * 100)})</span>}
+        <div className="hud-pill" data-testid="hud-plate">
+          <strong>Plaka:</strong> {event ? event.plate || "—" : "Kayıt yok"}
+          {event && <span className="hud-sub"> (%{Math.round(event.confidence * 100)})</span>}
         </div>
 
-        <div className={`hud-pill ${decision === "allow" ? "hud-allow" : decision === "deny" ? "hud-deny" : ""}`}>
-          <strong>Karar:</strong>{" "}
-          {decision === "allow" ? "İZİN VERİLDİ" : decision === "deny" ? "ERİŞİM REDDİ" : "BEKLEMEDE"}
+        <div className={`hud-pill ${decisionClass}`} data-testid="hud-decision" role="status" aria-live="polite">
+          <strong>Karar:</strong> {event ? DECISION_LABELS[event.decision] : "BEKLEMEDE"}
         </div>
 
-        <div className={`hud-pill api-status-pill ${apiConnected ? "api-live" : "api-waiting"}`}>
+        <div className={`hud-pill api-status-pill ${preview === null && connection === "live" ? "api-live" : "api-waiting"}`} data-testid="hud-connection">
           <Icon name="link" />
-          <span>{apiConnected ? "FastAPI Bağlı (Canlı)" : "API Bekleniyor · Simülasyon Aktif"}</span>
+          <span>{connectionLabel}</span>
         </div>
       </div>
 
       {/* Three.js Tuval Alanı */}
-      <div ref={containerRef} className="model3d-canvas-container" aria-label="3D Bariyer Maketi Görünümü" />
+      <div ref={containerRef} className="model3d-canvas-container" role="img" aria-label={`3D bariyer maketi. Bariyer: ${barrierLabel}`} />
 
       {/* Alt Kontrol ve Bilgi Çubuğu */}
       <div className="model3d-control-bar">
-        <div className="action-buttons">
+        <div className="action-buttons" role="group" aria-label="Yerel önizleme testleri">
           <button type="button" className="test-btn btn-allow" onClick={handleTestAllow}>
             Test: İzin Verildi (Aç)
           </button>
           <button type="button" className="test-btn btn-deny" onClick={handleTestDeny}>
-            Test: Erişim Reddi (Kapalı)
+            Test: Erişim Reddi
           </button>
-          <button type="button" className="test-btn btn-close" onClick={handleTestClose}>
+          <button type="button" className="test-btn btn-close" onClick={handleTestClear}>
             Test: Alan Boşaldı (Kapat)
           </button>
         </div>
@@ -648,7 +676,7 @@ export function Barrier3DModel() {
           <button type="button" className="tool-btn" onClick={handleResetCamera} title="Kamera Açısını Sıfırla">
             Kamerayı Sıfırla
           </button>
-          {isManualOverride && (
+          {preview !== null && (
             <button type="button" className="tool-btn btn-sync" onClick={handleSyncWithApi} title="Canlı API verilerini dinlemeye geri dön">
               Canlı API&apos;ye Dön
             </button>
@@ -658,10 +686,10 @@ export function Barrier3DModel() {
 
       <div className="model3d-endpoint-note">
         <span className="text-secondary text-caption">
-          <strong>API Entegrasyon Ucu:</strong> <code>{API_CONFIG.STATE_ENDPOINT}</code> · Fare ile sürükleyerek maketi 360° inceleyebilirsiniz.
+          <strong>Veri kaynağı:</strong> <code>/api/state</code> (dashboard ile ortak) · Fare ile sürükleyerek maketi 360° inceleyebilirsiniz. Test düğmeleri yalnızca yerel önizlemedir; sunucuya veya cihaza komut göndermez.
         </span>
         <span className="text-secondary text-caption">
-          Son Olay: {lastEventTime}
+          Son kayıt: {event ? new Date(event.createdAt).toLocaleTimeString("tr-TR") : "Henüz kayıt yok"}
         </span>
       </div>
     </div>
