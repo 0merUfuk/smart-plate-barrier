@@ -18,7 +18,7 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
    - Gömülü istemci (ESP32-CAM) OV2640 kamerasından JPEG çeker, HTTP POST ile sunucuya iletir.
    - PC sunucusu (`backend/fastapi_app.py`) `cct-s-v2-global-model` ONNX modelini (~6.5 ms) çalıştırır.
    - İzinli plaka kontrolü (`backend/store.py`) tam eşleşmeyle bariyer açma/kapama ve telemetri olaylarını yönetir.
-   - Web arayüzünde (`web/`) durum uç noktasını okuyan bir bileşen bulunur; uçtan uca donanım ve arayüz doğrulaması bu belgeyle kanıtlanmış sayılmaz.
+   - Web dashboard'u (`web/`) FastAPI demo uçlarına bağlıdır; durumu, denemeleri ve cihaz gözlemlerini gösterir. Uçtan uca donanım doğrulaması bu belgeyle kanıtlanmış sayılmaz.
 2. **Hızlı Simülasyon / Prova Modu (`backend/server.py`)**:
    - Bağımlılıksız Python standart kütüphanesi ile `http://127.0.0.1:8080` adresinde sentetik arayüz çalışır.
 
@@ -50,7 +50,7 @@ python3 -m backend.server
 ## Doğrulama ve Testler
 
 ```bash
-# 1. Standart Python birim testleri (54 test)
+# 1. Standart Python birim testleri (59 test)
 python3 -m unittest discover -s tests -v
 
 # 2. OCR ve FastAPI testleri (Sanal ortamda tüm testler)
@@ -60,7 +60,7 @@ python3 -m unittest discover -s tests -v
 cd web && npm test && npm run lint && npm run typecheck && npm run build
 ```
 
-- **54 Python birim testi** (%96 kod kapsamıyla hatasız geçmektedir).
+- **59 Python birim testi** hatasız geçmektedir (son kapsam ölçümü 54 testle %96 idi).
 - **9 Vitest arayüz testi** (0 lint uyarısı, 0 tip hatası).
 - GitHub Actions CI üzerinde Python 3.10, Python 3.12 ve Rust kontrolleri doğrulanmıştır.
 
@@ -76,14 +76,16 @@ cd web && npm test && npm run lint && npm run typecheck && npm run build
 | `experiments/` | Bounding-box kırpıcı (`crop_plate.py`), örnek üretici ve 10 plakalı simülasyon |
 | `hardware/` | Elektriksel doğrulama notları ve güvenlik sınırları |
 | `docs/` | Entegrasyon rehberi, API sözleşmesi (`api.md`), masaüstü rehberi (`bench-guide.md`) ve teknik kararlar |
-| `tests/` | 54 adet otomatik birim ve entegrasyon testi |
+| `tests/` | 59 adet otomatik birim ve entegrasyon testi |
 
 ## Mimari kararlar
 
-Standart kütüphaneli demo sunucusuna ek olarak `backend/fastapi_app.py` içinde
-FastAPI cihaz adaptörü ve `backend/ocr.py` içinde OCR arayüzü bulunur. FastPlateOCR
-ve cihaz adaptörüne ilişkin kararlar ADR-10 ve ADR-11’de kaydedilmiştir; ADR-03 ve
-ADR-09 daha eski demo ve planlama bağlamını yansıtır. Kodun bulunması, gerçek kart,
+Mimari: ESP32-CAM, Python FastAPI + OpenCV/FastPlateOCR (ONNX), SQLite ve Next.js
+web dashboard'u. FastAPI cihaz adaptörü (`backend/fastapi_app.py`) ve OCR arayüzü
+(`backend/ocr.py`) aynı karar çekirdeğine bağlıdır; EasyOCR karşılaştırma alternatifi
+olarak tutulur. Bağımlılıksız standart Python HTTP demo sunucusu (Mod B) OCR ve FastAPI
+kurulumu gerektirmeyen prova içindir. Kararlar ADR-10 ve ADR-11’de kayıtlıdır; ADR-03 ve
+ADR-09 daha eski demo ve planlama bağlamını yansıtır. Kodun bulunması gerçek kart,
 fiziksel bariyer veya tüm arayüz akışının doğrulandığı anlamına gelmez.
 
 Rust öncelikli firmware adayı, C++ alternatifidir. Kart üzerinde JPEG, Wi-Fi,

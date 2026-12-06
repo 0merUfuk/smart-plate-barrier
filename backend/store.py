@@ -7,6 +7,10 @@ from .domain import barrier_transition, decide, normalize_plate, PLATE, validate
 
 DEMO_PLATES = ("34DMO01", "06TST02")
 
+# Cihazın bildirdiği fiziksel hareket olayları, aynı sanal geçiş kurallarıyla
+# bariyer notunu günceller. Diğer olaylar (örn. access_denied) durumu değiştirmez.
+DEVICE_BARRIER_EVENTS = {"barrier_opened": "grant", "barrier_closed": "clear"}
+
 
 class Conflict(Exception):
     pass
@@ -69,12 +73,30 @@ class Store:
     def snapshot(self):
         with self.connect() as db:
             events = db.execute("SELECT response FROM events ORDER BY rowid DESC LIMIT 50").fetchall()
+            observations = db.execute(
+                "SELECT device_id, session_id, request_id, normalized_text, confidence, decision, reason, created_at "
+                "FROM device_observations ORDER BY rowid DESC LIMIT 50").fetchall()
+            # Cihazdan gelen son kayıt (gözlem veya olay). Heartbeat değildir; bağlantı kanıtı sayılmaz.
+            last_seen = db.execute(
+                "SELECT device_id, created_at FROM ("
+                "SELECT device_id, created_at FROM device_observations "
+                "UNION ALL SELECT device_id, created_at FROM device_events"
+                ") ORDER BY created_at DESC LIMIT 1").fetchone()
             return {
                 "mode": "simulation", "real_ocr": False, "physical_hardware": False,
                 "barrier": db.execute("SELECT value FROM settings WHERE key='barrier'").fetchone()[0],
                 "allowed_plates": [r[0] for r in db.execute("SELECT plate FROM allowed ORDER BY plate")],
                 "events": [json.loads(r[0]) for r in events],
                 "actions": [dict(r) for r in db.execute("SELECT * FROM actions ORDER BY id DESC LIMIT 20")],
+                "device_observations": [
+                    {"device_id": r["device_id"], "session_id": r["session_id"], "request_id": r["request_id"],
+                     "plate": r["normalized_text"], "confidence": r["confidence"], "decision": r["decision"],
+                     "reason": r["reason"], "created_at": r["created_at"]}
+                    for r in observations
+                ],
+                "device_last_seen": (
+                    {"device_id": last_seen["device_id"], "at": last_seen["created_at"]} if last_seen else None
+                ),
             }
 
     def scan(self, data):
@@ -202,4 +224,13 @@ class Store:
                 "INSERT INTO device_events (device_id, session_id, event_id, event_type, details, created_at) VALUES (?,?,?,?,?,?)",
                 (device_id, session_id, event_id, event_type, details_str, stamp),
             )
-            return {"event_id": event_id, "duplicate": False, "recorded_at": stamp}
+            state = db.execute("SELECT value FROM settings WHERE key='barrier'").fetchone()[0]
+            action = "none"
+            transition = DEVICE_BARRIER_EVENTS.get(event_type)
+            if transition is not None:
+                state, action = barrier_transition(state, transition)
+                if action != "none":
+                    db.execute("UPDATE settings SET value=? WHERE key='barrier'", (state,))
+                    db.execute("INSERT INTO actions(action,created_at) VALUES (?,?)", (action, stamp))
+            return {"event_id": event_id, "duplicate": False, "recorded_at": stamp,
+                    "barrier": state, "barrier_action": action}

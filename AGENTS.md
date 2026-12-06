@@ -14,12 +14,14 @@
 
 - backend/, web/, firmware/, hardware/, experiments/, tests/ ve docs/ korunur.
   Genel mimariyi değiştirme; yeni monorepo düzeni, mikroservis veya ek backend ekleme.
-- Mevcut demo Python standart HTTP sunucusu, SQLite ve `web/index.html` tabanlı
-  HTML/CSS/JavaScript arayüzünü kullanır. `web/src/` içinde Next.js/React/TypeScript
-  temeli ve görsel kabuk vardır; backend'e bağlı değildir. FastAPI planlanan Python
-  API framework'üdür; henüz uygulanmamıştır.
+- Eski demo Python standart HTTP sunucusu (`backend/server.py`, port 8080), SQLite ve
+  `web/index.html` tabanlı HTML/CSS/JavaScript arayüzünü kullanır. FastAPI adaptörü
+  (`backend/fastapi_app.py`, port 8000) aynı karar çekirdeğiyle demo ve kimlik
+  doğrulamalı cihaz uçlarını sunar. `web/src/` içindeki Next.js dashboard'u FastAPI'ye
+  yalnızca demo uçları üzerinden bağlıdır.
 - Onaylı frontend hedefi web/ içinde Next.js + React + TypeScript + Tailwind CSS'tir.
-  Temel kurulum ve görsel kabuk uygulanmıştır; demo/backend entegrasyonu yapılmamıştır.
+  Temel kurulum, görsel kabuk ve demo uçlarıyla backend entegrasyonu (Next.js
+  rewrites ile aynı-origin aktarım) uygulanmıştır.
   Açıkça yetkilendirilmiş geçiş veya özellik görevinde web/ değiştirilebilir ve
   onaylı frontend bağımlılıkları eklenebilir; yetki olmadan geçiş başlatma veya
   onaysız teknoloji ekleme.
