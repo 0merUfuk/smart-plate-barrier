@@ -1,5 +1,7 @@
 # Akıllı Plaka Tanıma ve Bariyer Sistemi
 
+**Durum:** Bu depo ders projesinin yazılım ve simülasyon prototipini içerir. Fiziksel cihaz ve bariyer doğrulaması tamamlanmış olarak sunulmaz; ayrıntılar [teknik kararlarda](docs/decisions.md).
+
 Veri Bilimi dersi için yedi kişilik ekip projesi.
 Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR) ile doğrulayan ve fiziksel bariyeri otomatik olarak yöneten prototiptir.
 
@@ -12,11 +14,11 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
 
 ## Sistem Mimarisi ve İki Çalışma Modu
 
-1. **Tam Entegre Mod (FastAPI + FastPlateOCR ONNX + ESP32-CAM + Web Dashboard)**:
+1. **Cihaz ve OCR prototipi (FastAPI + FastPlateOCR ONNX + ESP32-CAM + Web Dashboard)**:
    - Gömülü istemci (ESP32-CAM) OV2640 kamerasından JPEG çeker, HTTP POST ile sunucuya iletir.
    - PC sunucusu (`backend/fastapi_app.py`) `cct-s-v2-global-model` ONNX modelini (~6.5 ms) çalıştırır.
    - İzinli plaka kontrolü (`backend/store.py`) tam eşleşmeyle bariyer açma/kapama ve telemetri olaylarını yönetir.
-   - Web arayüzü (`web/`) canlı sistem durumunu ve geçmişi gösterir.
+   - Web dashboard'u (`web/`) FastAPI demo uçlarına bağlıdır; durumu, denemeleri ve cihaz gözlemlerini gösterir. Uçtan uca donanım doğrulaması bu belgeyle kanıtlanmış sayılmaz.
 2. **Hızlı Simülasyon / Prova Modu (`backend/server.py`)**:
    - Bağımlılıksız Python standart kütüphanesi ile `http://127.0.0.1:8080` adresinde sentetik arayüz çalışır.
 
@@ -24,7 +26,7 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
 
 ## Hızlı Başlangıç
 
-### Mod A: Tam Entegre Cihaz & OCR Sunucusu
+### Mod A: Cihaz ve OCR sunucusu prototipi
 ```bash
 # 1. Sanal ortamı etkinleştirin ve FastAPI sunucusunu başlatın
 .venv-ocr/bin/uvicorn backend.fastapi_app:app --host 0.0.0.0 --port 8000
@@ -79,9 +81,12 @@ cd web && npm test && npm run lint && npm run typecheck && npm run build
 ## Mimari kararlar
 
 Mimari: ESP32-CAM, Python FastAPI + OpenCV/FastPlateOCR (ONNX), SQLite ve Next.js
-web dashboard'u. FastAPI adaptörü aynı karar çekirdeğine bağlıdır ve uygulanmıştır;
-EasyOCR karşılaştırma alternatifi olarak tutulur. Bağımlılıksız standart Python HTTP
-demo sunucusu (Mod B) OCR ve FastAPI kurulumu gerektirmeyen prova içindir.
+web dashboard'u. FastAPI cihaz adaptörü (`backend/fastapi_app.py`) ve OCR arayüzü
+(`backend/ocr.py`) aynı karar çekirdeğine bağlıdır; EasyOCR karşılaştırma alternatifi
+olarak tutulur. Bağımlılıksız standart Python HTTP demo sunucusu (Mod B) OCR ve FastAPI
+kurulumu gerektirmeyen prova içindir. Kararlar ADR-10 ve ADR-11’de kayıtlıdır; ADR-03 ve
+ADR-09 daha eski demo ve planlama bağlamını yansıtır. Kodun bulunması gerçek kart,
+fiziksel bariyer veya tüm arayüz akışının doğrulandığı anlamına gelmez.
 
 Rust öncelikli firmware adayı, C++ alternatifidir. Kart üzerinde JPEG, Wi-Fi,
 sensör ve servo deneyi yapılmadan dil kararı nihai değildir.
@@ -108,3 +113,5 @@ Belgelerin erişimi ortak Drive paylaşımına bağlıdır. Bu bağlantılar bel
 
 Yerel HTTP adaptöründe üretim kimlik doğrulaması yoktur. Varsayılan bağlantı yalnızca
 127.0.0.1'dir. Bu sunucuyu internete açma veya gerçek bariyere bağlama.
+
+Bkz. [prototip kapsamı](CLOSURE.md).

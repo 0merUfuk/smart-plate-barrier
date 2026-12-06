@@ -25,6 +25,19 @@ Güncelleme: 29 Kasım 2026.
 | Geliştirme aracı uyarıları | `eslint` ve `typescript-eslint` bağımlılıklarında 9 orta seviye uyarı vardır; çalışan uygulamayı etkilemez. | Frontend ekibi |
 | Mobil tablo | Erişim denemeleri tablosu mobilde karta dönüşmez, yatay kaydırılır (tasarımdan küçük sapma). | Frontend ekibi |
 
+## 6 Aralık 2026 — main dalı (#10) çalışma dalına alındı
+
+Dal: `feature/dashboard-device-sync` (PR #9).
+
+### Değişti
+
+- main dalındaki "Prototip kapsamı" değişikliği (#10) dala alındı; `CLOSURE.md` olduğu gibi eklendi.
+- `README.md` "Mimari kararlar" çakışması iki metin birleştirilerek çözüldü: güncel mimari
+  bilgisi (FastAPI, FastPlateOCR, Next.js dashboard) ile "kodun bulunması fiziksel doğrulama
+  anlamına gelmez" uyarısı birlikte korundu.
+- `README.md` mimari listesindeki web satırı, dashboard'un FastAPI demo uçlarına bağlı olduğunu
+  belirtecek şekilde güncellendi; donanım doğrulaması uyarısı korundu.
+
 ## 29 Kasım 2026 — Cihaz gözlemleri ve bariyer olayları dashboard'da
 
 Dal: `feature/3d-simulation`. Backend kapsamı proje sahibi tarafından onaylandı.
