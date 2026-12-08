@@ -26,6 +26,15 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
 
 ## Hızlı Başlangıç
 
+### Windows'ta çalıştırma (sunum bilgisayarı)
+Gerekenler: [Python 3.10+](https://www.python.org/downloads/) (kurulumda "Add python.exe to PATH" işaretli) ve [Node.js LTS](https://nodejs.org/).
+
+1. `KURULUM.bat` dosyasını **bir kere** çalıştırın. Python sanal ortamını (`.venv-ocr`), OCR modelini ve dashboard'u kurar; çıktı `kurulum_log.txt` dosyasına yazılır.
+2. Her kullanımda `BASLAT.bat` dosyasına çift tıklayın. FastAPI sunucusu (port 8000) ve dashboard (port 3000) küçültülmüş pencerelerde açılır, tarayıcıda `http://localhost:3000` açılır ve bu bilgisayarın IP adresi gösterilir.
+3. ESP32-CAM: `firmware/esp32_cam/ayarlar.ornek.h` dosyasını aynı klasörde `ayarlar.h` adıyla kopyalayın; Wi-Fi adı/şifresi ve `SERVER_HOST` (2. adımda gösterilen IP) değerlerini yazıp `esp32_cam.ino` dosyasını yükleyin. `ayarlar.h` GitHub'a gönderilmez.
+
+İlk açılışta Windows Güvenlik Duvarı Python için izin isterse **Özel ağlar**'a izin verin; aksi hâlde ESP32 sunucuya ulaşamaz.
+
 ### Mod A: Cihaz ve OCR sunucusu prototipi
 ```bash
 # 1. Sanal ortamı etkinleştirin ve FastAPI sunucusunu başlatın
