@@ -25,6 +25,85 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = str(ROOT / "data" / "demo.sqlite3")
 MAX_JPEG_BYTES = 512_000  # 500 KB limit for embedded camera capture
 DEVICE_AUTH_TOKEN = os.environ.get("DEVICE_AUTH_TOKEN", "smart-barrier-device-key-2026")
+# Sabit kamera: plaka hep kadrajın aynı yerinde. PLATE_ROI="x0,y0,x1,y1" ile bu bölge kırpılıp OCR'a verilir.
+def _env_roi():
+    v = os.environ.get("PLATE_ROI", "").strip()
+    try:
+        r = [int(x) for x in v.split(",")] if v else None
+        return r if r and len(r) == 4 else None
+    except ValueError:
+        return None
+LAST_IMAGE = ROOT / "data" / "son_goruntu.jpg"
+AYNA = os.environ.get("AYNA", "0") == "1"
+
+
+def _plaka_adaylari(img):
+    """Plakaya benzeyen bölgeler: parlak, yatay dikdörtgenler (eğikse düzeltilmiş) + kaba pencereler."""
+    import cv2
+    import numpy as np
+    H, W = img.shape[:2]
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    adaylar = []
+    for thr in (cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1],
+                cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 51, -10)):
+        thr = cv2.morphologyEx(thr, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3)))
+        cnts, _ = cv2.findContours(thr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in cnts:
+            (cx, cy), (rw, rh), ang = cv2.minAreaRect(c)
+            if rw < rh:
+                rw, rh, ang = rh, rw, ang + 90
+            if rw < 50 or rh < 12 or not (2.0 <= rw / max(rh, 1) <= 8.0) or rw * rh > 0.6 * W * H:
+                continue
+            M = cv2.getRotationMatrix2D((cx, cy), ang, 1.0)
+            rot = cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+            pw, ph = rw * 1.12, rh * 1.35
+            x0, y0 = int(max(0, cx - pw / 2)), int(max(0, cy - ph / 2))
+            x1, y1 = int(min(W, cx + pw / 2)), int(min(H, cy + ph / 2))
+            adaylar.append((rw * rh, rot[y0:y1, x0:x1]))
+    adaylar.sort(key=lambda t: -t[0])
+    out = [a[1] for a in adaylar[:12]]
+    for fw in (0.4, 0.55):
+        for fh in (0.18, 0.26):
+            bw, bh = int(W * fw), int(H * fh)
+            for y in range(0, H - bh + 1, max(8, bh // 2)):
+                for x in range(0, W - bw + 1, max(8, bw // 3)):
+                    out.append(img[y:y + bh, x:x + bw])
+    return out
+
+
+def _plaka_oku(engine, image_bytes, roi):
+    """Görüntüyü düzeltir, plakayı kadrajda yatay bantlar halinde arar, en güvenilir okumayı döndürür."""
+    import cv2
+    import numpy as np
+    from .domain import PLATE
+    img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return engine.recognize(image_bytes)
+    if AYNA:
+        img = cv2.flip(img, 1)
+    try:
+        LAST_IMAGE.parent.mkdir(parents=True, exist_ok=True)
+        LAST_IMAGE.write_bytes(cv2.imencode('.jpg', img)[1].tobytes())
+    except Exception:
+        pass
+    if roi is not None:
+        r = engine.recognize(img, roi=roi)
+        if r.status == "ok":
+            return r
+    full = engine.recognize(img)
+    if full.status == "ok" and PLATE.match(full.normalized_text):
+        return full
+    best = None
+    for crop in _plaka_adaylari(img):
+        if crop.size == 0:
+            continue
+        r = engine.recognize(crop)
+        if r.status == "ok" and PLATE.match(r.normalized_text) and (best is None or r.confidence > best.confidence):
+            best = r
+            if best.confidence >= 0.97:
+                return best
+    return best if best is not None else full
 
 
 class ObservationMetadata(BaseModel):
@@ -82,6 +161,12 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
         return token
 
     # ---------------- Demo Endpoints (Preserved for compatibility) ----------------
+
+    @app.get("/api/son-goruntu")
+    def son_goruntu():
+        if not LAST_IMAGE.is_file():
+            raise HTTPException(status_code=404, detail="henuz goruntu yok")
+        return Response(content=LAST_IMAGE.read_bytes(), media_type="image/jpeg")
 
     @app.get("/api/health")
     def health():
@@ -185,9 +270,9 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
             )
 
         image_sha256 = hashlib.sha256(image_bytes).hexdigest()
-
-        # Run OCR
-        ocr_res = ocr_engine.recognize(image_bytes, roi=roi)
+        if roi is None:
+            roi = _env_roi()
+        ocr_res = _plaka_oku(ocr_engine, image_bytes, roi)
 
         try:
             record = store.record_device_observation(

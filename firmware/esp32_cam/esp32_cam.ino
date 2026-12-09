@@ -6,22 +6,28 @@
  * 1. OV2640 kamerasından JPEG yakalama.
  * 2. Yerel Wi-Fi üzerinden PC'deki FastAPI sunucusuna kimlik doğrulamalı istek:
  *    POST /api/device/v1/observations (image/jpeg)
- * 3. HC-SR04 Ultrasonik Sensör ile araç yaklaşma (< 20 cm) ve geçiş tamamlama tespiti.
- * 4. SG90 Servo motor ile bariyer kolu kontrolü (0° Kapalı, 90° Açık).
+ * 3. HC-SR04 Ultrasonik Sensör ile araç yaklaşma (< TETIK_CM) ve geçiş tamamlama tespiti.
+ * 4. SG90 Servo motor ile bariyer kolu kontrolü (KAPALI_ACI / ACIK_ACI).
  * 5. Durum LED'leri (Yeşil: İzin verildi, Kırmızı: Ret/Hata).
+ * 5b. MZ80 kızılötesi sensör: bariyerin altında araç/engel varken kol İNMEZ.
  * 6. Bariyer hareket telemetrisi: POST /api/device/v1/events
  */
 
 #include "esp_camera.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WebServer.h>
+#include <Preferences.h>
 
 // ==================== KULLANICI / AĞ AYARLARI ====================
-const char* WIFI_SSID     = "WIFI_ADINIZ";
-const char* WIFI_PASSWORD = "WIFI_PAROLANIZ";
+// Wi-Fi adı/şifresi ve sunucu adresi ayarlar.h dosyasındadır (GitHub'a gönderilmez).
+// İlk kurulumda ayarlar.ornek.h dosyasını ayarlar.h adıyla kopyalayıp doldurun.
+#include "ayarlar.h"
 
-// PC'nin yerel ağ IP adresi (örn. 192.168.1.50)
-const char* SERVER_HOST   = "http://192.168.1.50:8000";
+// Maket ölçeği: araç bu mesafeden yakına gelince fotoğraf çekilir; bu mesafeden uzaklaşınca geçiş tamamlanmış sayılır.
+#define TETIK_CM   12.0
+#define BOSALMA_CM 18.0
+
 const char* AUTH_TOKEN    = "smart-barrier-device-key-2026";
 const char* DEVICE_ID     = "esp32-barrier-01";
 
@@ -49,7 +55,8 @@ const char* DEVICE_ID     = "esp32-barrier-01";
 #define PIN_TRIG          15 // HC-SR04 Ultrasonik Tetikleme (Trig)
 #define PIN_ECHO          13 // HC-SR04 Ultrasonik Yankı (Echo - 1k/2k direnç bölücü ile!)
 #define PIN_LED_GREEN     12 // Yeşil Durum LED'i (Anot - 220Ω ile)
-#define PIN_LED_RED        2 // Kırmızı Durum LED'i (Anot - 220Ω ile)
+#define PIN_LED_RED        4 // Kırmızı Durum LED'i (Anot - 220Ω ile) — IO4: kartın flaşı da birlikte yanar
+#define PIN_IR             2 // MZ80 kızılötesi engel sensörü (siyah kablo). LOW = bariyer altında engel VAR
 #define PIN_INTERNAL_LED  33 // Dahili küçük kırmızı LED (Ters mantık: LOW = Açık)
 
 // ==================== OTURUM VE İSTEK DURUMU ====================
@@ -59,15 +66,36 @@ bool is_barrier_open = false;
 
 // ==================== YARDIMCI FONKSİYONLAR ====================
 
-// Kütüphanesiz, kararlı yazılımsal PWM ile servo açısı ayarla (0° - 90°)
-void setServoAngle(int angle) {
-  int pulse_us = map(angle, 0, 90, 550, 2400);
-  for (int i = 0; i < 25; i++) {
-    digitalWrite(PIN_SERVO, HIGH);
-    delayMicroseconds(pulse_us);
-    digitalWrite(PIN_SERVO, LOW);
-    delayMicroseconds(20000 - pulse_us);
+// Servonun fiziksel açıları (0-180). Maket montajında ölçüldü: 5 = kol yatay (kapalı), 90 = kol dik (açık).
+// Kol tam yatay/dik durmazsa sadece bu iki sayıyı birkaç derece değiştirin.
+#define KAPALI_ACI 5
+#define ACIK_ACI   90
+int servoSimdiki = -1;
+
+// Kütüphanesiz yazılımsal PWM; kolu derece derece (yumuşak) hedefe götürür, ani akım çekişini azaltır.
+void servoDarbe(int aci) {
+  int pulse_us = map(aci, 0, 180, 500, 2400);   // SG90: 500 us = 0°, 2400 us = 180°
+  digitalWrite(PIN_SERVO, HIGH);
+  delayMicroseconds(pulse_us);
+  digitalWrite(PIN_SERVO, LOW);
+  delayMicroseconds(20000 - pulse_us);
+}
+
+void setServoAngle(int hedef) {
+  hedef = constrain(hedef, 0, 180);
+  if (servoSimdiki < 0) servoSimdiki = hedef;     // açılışta doğrudan hedef
+  while (servoSimdiki != hedef) {
+    servoSimdiki += (hedef > servoSimdiki) ? 1 : -1;
+    servoDarbe(servoSimdiki);                      // 1 derece / 20 ms ≈ 90° için ~1.8 s
   }
+  for (int i = 0; i < 15; i++) servoDarbe(hedef);  // hedefte biraz tut
+}
+
+// MZ80: bariyer kolunun altında engel var mı? (5 okumadan çoğunluk, parazite karşı)
+bool altindaEngelVar() {
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(PIN_IR) == LOW) low++; delay(2); }
+  return low >= 3;
 }
 
 // HC-SR04 ultrasonik mesafe okuma (cm cinsinden)
@@ -104,6 +132,94 @@ void sendDeviceEvent(const String& event_type, const String& barrier_state) {
   http.end();
 }
 
+
+// ==================== KAMERA AYAR PANELI (tarayicidan: http://<kart IP>/) ====================
+WebServer web(80);
+Preferences prefs;
+struct CamParam { const char* k; const char* ad; int mn; int mx; int def; };
+CamParam PARAMS[] = {
+  {"aec", "Otomatik pozlama", 0, 1, 1},
+  {"aec_value", "Pozlama (otomatik kapaliyken)", 0, 1200, 300},
+  {"ae_level", "Pozlama seviyesi", -2, 2, 0},
+  {"aec2", "Gece modu (AEC DSP)", 0, 1, 0},
+  {"agc", "Otomatik hassasiyet", 0, 1, 1},
+  {"agc_gain", "Hassasiyet (otomatik kapaliyken)", 0, 30, 0},
+  {"gainceiling", "Hassasiyet tavani", 0, 6, 1},
+  {"awb", "Otomatik beyaz dengesi", 0, 1, 1},
+  {"awb_gain", "Beyaz dengesi kazanci", 0, 1, 1},
+  {"wb_mode", "Isik tipi 0oto 1gunes 2bulut 3ofis 4ev", 0, 4, 0},
+  {"brightness", "Parlaklik", -2, 2, 0},
+  {"contrast", "Kontrast", -2, 2, 1},
+  {"saturation", "Renk doygunlugu", -2, 2, -1},
+  {"lenc", "Kose duzeltme", 0, 1, 1},
+  {"bpc", "Olu piksel duzeltme", 0, 1, 1},
+  {"wpc", "Beyaz piksel duzeltme", 0, 1, 1},
+  {"raw_gma", "Gama", 0, 1, 1},
+  {"quality", "JPEG kalitesi (dusuk=iyi)", 6, 40, 12},
+};
+const int NPARAM = sizeof(PARAMS) / sizeof(PARAMS[0]);
+
+int camGet(const char* k, int def) { return prefs.getInt(k, def); }
+
+void applyCam() {
+  sensor_t* s = esp_camera_sensor_get();
+  if (!s) return;
+  for (int i = 0; i < NPARAM; i++) {
+    const char* k = PARAMS[i].k; int v = camGet(k, PARAMS[i].def);
+    if (!strcmp(k, "aec")) s->set_exposure_ctrl(s, v);
+    else if (!strcmp(k, "aec_value")) s->set_aec_value(s, v);
+    else if (!strcmp(k, "ae_level")) s->set_ae_level(s, v);
+    else if (!strcmp(k, "aec2")) s->set_aec2(s, v);
+    else if (!strcmp(k, "agc")) s->set_gain_ctrl(s, v);
+    else if (!strcmp(k, "agc_gain")) s->set_agc_gain(s, v);
+    else if (!strcmp(k, "gainceiling")) s->set_gainceiling(s, (gainceiling_t)v);
+    else if (!strcmp(k, "awb")) s->set_whitebal(s, v);
+    else if (!strcmp(k, "awb_gain")) s->set_awb_gain(s, v);
+    else if (!strcmp(k, "wb_mode")) s->set_wb_mode(s, v);
+    else if (!strcmp(k, "brightness")) s->set_brightness(s, v);
+    else if (!strcmp(k, "contrast")) s->set_contrast(s, v);
+    else if (!strcmp(k, "saturation")) s->set_saturation(s, v);
+    else if (!strcmp(k, "lenc")) { if (s->set_lenc) s->set_lenc(s, v); }
+    else if (!strcmp(k, "bpc")) s->set_bpc(s, v);
+    else if (!strcmp(k, "wpc")) s->set_wpc(s, v);
+    else if (!strcmp(k, "raw_gma")) s->set_raw_gma(s, v);
+    else if (!strcmp(k, "quality")) s->set_quality(s, v);
+  }
+}
+
+void webRoot() {
+  String h = "<html><head><meta name=viewport content='width=device-width'><style>body{background:#111;color:#eee;font-family:sans-serif;margin:8px}"
+             ".g{display:flex;flex-wrap:wrap;gap:12px}.p{min-width:300px}label{display:block;font-size:13px;margin-top:6px}input{width:100%}"
+             "button{margin-top:10px;padding:8px 14px}</style></head><body><h3>ESP32-CAM ayar paneli</h3><div class=g>"
+             "<div><img id=i style='max-width:640px;width:100%'></div><div class=p>";
+  for (int i = 0; i < NPARAM; i++) {
+    int v = camGet(PARAMS[i].k, PARAMS[i].def);
+    h += "<label>" + String(PARAMS[i].ad) + ": <b id=v_" + PARAMS[i].k + ">" + v + "</b></label><input type=range min=" + PARAMS[i].mn +
+         " max=" + PARAMS[i].mx + " value=" + v + " oninput=\"document.getElementById('v_" + PARAMS[i].k + "').innerText=this.value\" onchange=\"fetch('/set?k=" +
+         PARAMS[i].k + "&v='+this.value)\">";
+  }
+  h += "<button onclick=\"fetch('/sifirla').then(()=>location.reload())\">Varsayilana don</button>"
+       "<p style='font-size:12px'>Ayarlar kartta kalici kaydedilir.</p></div></div>"
+       "<script>function f(){var i=document.getElementById('i');i.src='/jpg?'+Date.now();}"
+       "document.getElementById('i').onload=function(){setTimeout(f,150)};document.getElementById('i').onerror=function(){setTimeout(f,1000)};f();</script></body></html>";
+  web.send(200, "text/html", h);
+}
+void webSet() {
+  String k = web.arg("k"); int v = web.arg("v").toInt();
+  for (int i = 0; i < NPARAM; i++) if (k == PARAMS[i].k) { prefs.putInt(PARAMS[i].k, constrain(v, PARAMS[i].mn, PARAMS[i].mx)); applyCam(); web.send(200, "text/plain", "ok"); return; }
+  web.send(400, "text/plain", "bilinmeyen ayar");
+}
+void webReset() { prefs.clear(); applyCam(); web.send(200, "text/plain", "ok"); }
+void webJpg() {
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) { web.send(500, "text/plain", "foto yok"); return; }
+  web.sendHeader("Cache-Control", "no-store");
+  web.setContentLength(fb->len);
+  web.send(200, "image/jpeg", "");
+  web.client().write(fb->buf, fb->len);
+  esp_camera_fb_return(fb);
+}
+
 void setupCamera() {
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -131,6 +247,8 @@ void setupCamera() {
     config.frame_size   = FRAMESIZE_VGA; // 640x480
     config.jpeg_quality = 12; // 0-63
     config.fb_count     = 2;
+    config.fb_location  = CAMERA_FB_IN_PSRAM;
+    config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
     config.frame_size   = FRAMESIZE_CIF; // 400x296 (PSRAM yokken güvenli)
     config.jpeg_quality = 15;
@@ -147,6 +265,11 @@ void setupCamera() {
       delay(100);
     }
   }
+  prefs.begin("kamera", false);
+  applyCam();   // kayitli ayarlari uygula (ayar paneli: http://<kart IP>/)
+  sensor_t* s = esp_camera_sensor_get();
+  if (s) Serial.printf("[OK] Kamera sensoru PID=0x%x\n", s->id.PID);
+  for (int i = 0; i < 5; i++) { camera_fb_t* f = esp_camera_fb_get(); if (f) esp_camera_fb_return(f); delay(100); } // ilk kareleri at
   Serial.println("[OK] Kamera basariyla baslatildi.");
 }
 
@@ -179,18 +302,20 @@ void setup() {
 
   pinMode(PIN_TRIG, OUTPUT);
   digitalWrite(PIN_TRIG, LOW);
-  pinMode(PIN_ECHO, INPUT);
+  pinMode(PIN_ECHO, INPUT_PULLDOWN); // sensor takili degilken bos pin sahte tetikleme yapmasin
 
   pinMode(PIN_LED_GREEN, OUTPUT);
   digitalWrite(PIN_LED_GREEN, LOW);
   pinMode(PIN_LED_RED, OUTPUT);
   digitalWrite(PIN_LED_RED, LOW);
 
+  pinMode(PIN_IR, INPUT_PULLUP);   // MZ80 çıkışı açık kollektör: boşta HIGH, engel görünce LOW
+
   pinMode(PIN_INTERNAL_LED, OUTPUT);
   digitalWrite(PIN_INTERNAL_LED, HIGH); // Dahili LED söndür
 
   // Bariyer kolunu başlangıçta güvenli kapalı (0°) pozisyona al
-  setServoAngle(0);
+  setServoAngle(KAPALI_ACI);
   is_barrier_open = false;
 
   randomSeed(micros());
@@ -199,6 +324,9 @@ void setup() {
 
   setupCamera();
   setupWiFi();
+  web.on("/", webRoot); web.on("/jpg", webJpg); web.on("/set", webSet); web.on("/sifirla", webReset);
+  web.begin();
+  Serial.printf(">>> Kamera ayar paneli: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
 void captureAndEvaluate() {
@@ -249,7 +377,7 @@ void captureAndEvaluate() {
         digitalWrite(PIN_INTERNAL_LED, LOW); // Dahili LED yak
 
         // Servoyu 90 dereceye kaldır (Bariyeri Aç)
-        setServoAngle(90);
+        setServoAngle(ACIK_ACI);
         is_barrier_open = true;
         sendDeviceEvent("barrier_opened", "open_waiting_clear");
 
@@ -258,20 +386,29 @@ void captureAndEvaluate() {
         unsigned long clear_start = 0;
         while (true) {
           float dist = readDistanceCM();
-          if (dist > 25.0) { // Araç uzaklaştı (> 25 cm)
+          bool engel = altindaEngelVar();
+          if (dist > BOSALMA_CM && !engel) { // Araç uzaklaştı VE kolun altı boş
             if (clear_start == 0) clear_start = millis();
             if (millis() - clear_start > 2000) { // 2 saniye boyunca alan boşsa
               Serial.println("[GECIS] Alan bosaldi. Bariyer kapatiliyor...");
               break;
             }
           } else {
-            clear_start = 0; // Araç hala bariyere yakın
+            if (engel && clear_start != 0) Serial.println("[MZ80] Bariyer altinda engel var, kol inmiyor.");
+            clear_start = 0; // Araç hala bariyere yakın ya da kolun altında
           }
+          web.handleClient();
           delay(200);
         }
 
+        // Son güvenlik kontrolü: inmeden hemen önce altı hâlâ boş mu?
+        while (altindaEngelVar()) {
+          Serial.println("[MZ80] Kolun altinda engel! Inis bekletiliyor...");
+          web.handleClient();
+          delay(300);
+        }
         // Bariyeri kapat (0 dereceye indir)
-        setServoAngle(0);
+        setServoAngle(KAPALI_ACI);
         is_barrier_open = false;
         digitalWrite(PIN_LED_GREEN, LOW);
         digitalWrite(PIN_INTERNAL_LED, HIGH);
@@ -303,19 +440,25 @@ void captureAndEvaluate() {
 }
 
 void loop() {
-  // 1. Manuel seri port tetikleme kontrolü (Test kolaylığı için 'c' veya 'C')
+  web.handleClient();
+  // 1. Manuel seri port komutları: 'c' = fotoğraf çek ve değerlendir, 's' = sensör durumu, 'a' = kolu aç, 'k' = kolu kapat (test)
   if (Serial.available()) {
     char c = Serial.read();
     if (c == 'c' || c == 'C') {
       captureAndEvaluate();
       return;
     }
+    if (c == 's' || c == 'S') {
+      Serial.printf("[SENSORLER] HC-SR04 mesafe: %.1f cm | MZ80: %s\n", readDistanceCM(), altindaEngelVar() ? "ENGEL VAR" : "bos");
+    }
+    if (c == 'a' || c == 'A') { Serial.println("[TEST] Kol aciliyor"); setServoAngle(ACIK_ACI); }
+    if (c == 'k' || c == 'K') { Serial.println("[TEST] Kol kapaniyor"); setServoAngle(KAPALI_ACI); }
   }
 
   // 2. Ultrasonik sensör ile otomatik araç algılama
   if (!is_barrier_open) {
     float dist = readDistanceCM();
-    if (dist > 1.0 && dist < 20.0) { // Araç 20 cm'den yakına geldiğinde
+    if (dist > 1.0 && dist < TETIK_CM) { // Araç TETIK_CM'den yakına geldiğinde
       Serial.printf("\n[SENSOR] Arac algilandi! Mesafe: %.1f cm. Plaka okuma tetikleniyor...\n", dist);
       captureAndEvaluate();
       delay(3000); // Mükerrer peş peşe tetiklemeyi önlemek için kısa bekleme

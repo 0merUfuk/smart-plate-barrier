@@ -23,6 +23,12 @@ export function RecentObservation({ snapshot, readStatus }: Props) {
           <p className="placeholder-title">Henüz erişim denemesi yok.</p>
         </div>
       ) : (
+        <>
+        {latest.source === "camera" && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={latest.id} src={`/api/son-goruntu?v=${encodeURIComponent(latest.id)}`} alt="Kameradan gelen son görüntü"
+            style={{ width: "100%", borderRadius: 8, marginBottom: 12, background: "#000", aspectRatio: "4 / 3", objectFit: "contain" }} />
+        )}
         <dl className="recent-details">
           <div><dt>Karar</dt><dd><DecisionBadge decision={latest.decision} /></dd></div>
           <div><dt>Kaynak</dt><dd>{SOURCE_LABELS[latest.source]}</dd></div>
@@ -31,6 +37,7 @@ export function RecentObservation({ snapshot, readStatus }: Props) {
           <div><dt>Güven</dt><dd>{formatConfidence(latest.confidence)}</dd></div>
           <div><dt>Zaman</dt><dd>{formatDateTime(latest.createdAt)}</dd></div>
         </dl>
+        </>
       )}
       <p className="card-footer-note">Erişim kararıdır; gerçekleşmiş araç girişi veya çıkışı göstermez.</p>
     </Card>
