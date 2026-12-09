@@ -66,10 +66,10 @@ bool is_barrier_open = false;
 
 // ==================== YARDIMCI FONKSİYONLAR ====================
 
-// Servonun fiziksel açıları (0-180). Maket montajına göre: 90 = kol yatay (kapalı), 180 = kol dik (açık).
+// Servonun fiziksel açıları (0-180). Maket montajında ölçüldü: 5 = kol yatay (kapalı), 90 = kol dik (açık).
 // Kol tam yatay/dik durmazsa sadece bu iki sayıyı birkaç derece değiştirin.
-#define KAPALI_ACI 90
-#define ACIK_ACI   180
+#define KAPALI_ACI 5
+#define ACIK_ACI   90
 int servoSimdiki = -1;
 
 // Kütüphanesiz yazılımsal PWM; kolu derece derece (yumuşak) hedefe götürür, ani akım çekişini azaltır.
