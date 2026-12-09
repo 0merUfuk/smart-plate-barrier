@@ -6,7 +6,7 @@
  * 1. OV2640 kamerasından JPEG yakalama.
  * 2. Yerel Wi-Fi üzerinden PC'deki FastAPI sunucusuna kimlik doğrulamalı istek:
  *    POST /api/device/v1/observations (image/jpeg)
- * 3. HC-SR04 Ultrasonik Sensör ile araç yaklaşma (< 20 cm) ve geçiş tamamlama tespiti.
+ * 3. HC-SR04 Ultrasonik Sensör ile araç yaklaşma (< TETIK_CM) ve geçiş tamamlama tespiti.
  * 4. SG90 Servo motor ile bariyer kolu kontrolü (0° Kapalı, 90° Açık).
  * 5. Durum LED'leri (Yeşil: İzin verildi, Kırmızı: Ret/Hata).
  * 5b. MZ80 kızılötesi sensör: bariyerin altında araç/engel varken kol İNMEZ.
@@ -23,6 +23,10 @@
 // Wi-Fi adı/şifresi ve sunucu adresi ayarlar.h dosyasındadır (GitHub'a gönderilmez).
 // İlk kurulumda ayarlar.ornek.h dosyasını ayarlar.h adıyla kopyalayıp doldurun.
 #include "ayarlar.h"
+
+// Maket ölçeği: araç bu mesafeden yakına gelince fotoğraf çekilir; bu mesafeden uzaklaşınca geçiş tamamlanmış sayılır.
+#define TETIK_CM   12.0
+#define BOSALMA_CM 18.0
 
 const char* AUTH_TOKEN    = "smart-barrier-device-key-2026";
 const char* DEVICE_ID     = "esp32-barrier-01";
@@ -369,7 +373,7 @@ void captureAndEvaluate() {
         while (true) {
           float dist = readDistanceCM();
           bool engel = altindaEngelVar();
-          if (dist > 25.0 && !engel) { // Araç uzaklaştı (> 25 cm) VE kolun altı boş
+          if (dist > BOSALMA_CM && !engel) { // Araç uzaklaştı VE kolun altı boş
             if (clear_start == 0) clear_start = millis();
             if (millis() - clear_start > 2000) { // 2 saniye boyunca alan boşsa
               Serial.println("[GECIS] Alan bosaldi. Bariyer kapatiliyor...");
@@ -438,7 +442,7 @@ void loop() {
   // 2. Ultrasonik sensör ile otomatik araç algılama
   if (!is_barrier_open) {
     float dist = readDistanceCM();
-    if (dist > 1.0 && dist < 20.0) { // Araç 20 cm'den yakına geldiğinde
+    if (dist > 1.0 && dist < TETIK_CM) { // Araç TETIK_CM'den yakına geldiğinde
       Serial.printf("\n[SENSOR] Arac algilandi! Mesafe: %.1f cm. Plaka okuma tetikleniyor...\n", dist);
       captureAndEvaluate();
       delay(3000); // Mükerrer peş peşe tetiklemeyi önlemek için kısa bekleme
