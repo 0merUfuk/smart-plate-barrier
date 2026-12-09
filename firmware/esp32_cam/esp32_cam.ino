@@ -68,7 +68,7 @@ bool is_barrier_open = false;
 
 // Kütüphanesiz, kararlı yazılımsal PWM ile servo açısı ayarla (0° - 90°)
 void setServoAngle(int angle) {
-  int pulse_us = map(angle, 0, 90, 550, 2400);
+  int pulse_us = map(angle, 0, 90, 500, 1450);  // SG90: 500 us = 0°, 1450 us ≈ 90° (2400 us 180° olurdu)
   for (int i = 0; i < 25; i++) {
     digitalWrite(PIN_SERVO, HIGH);
     delayMicroseconds(pulse_us);
