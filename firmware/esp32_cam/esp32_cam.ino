@@ -7,7 +7,7 @@
  * 2. Yerel Wi-Fi üzerinden PC'deki FastAPI sunucusuna kimlik doğrulamalı istek:
  *    POST /api/device/v1/observations (image/jpeg)
  * 3. HC-SR04 Ultrasonik Sensör ile araç yaklaşma (< TETIK_CM) ve geçiş tamamlama tespiti.
- * 4. SG90 Servo motor ile bariyer kolu kontrolü (0° Kapalı, 90° Açık).
+ * 4. SG90 Servo motor ile bariyer kolu kontrolü (KAPALI_ACI / ACIK_ACI).
  * 5. Durum LED'leri (Yeşil: İzin verildi, Kırmızı: Ret/Hata).
  * 5b. MZ80 kızılötesi sensör: bariyerin altında araç/engel varken kol İNMEZ.
  * 6. Bariyer hareket telemetrisi: POST /api/device/v1/events
@@ -66,15 +66,29 @@ bool is_barrier_open = false;
 
 // ==================== YARDIMCI FONKSİYONLAR ====================
 
-// Kütüphanesiz, kararlı yazılımsal PWM ile servo açısı ayarla (0° - 90°)
-void setServoAngle(int angle) {
-  int pulse_us = map(angle, 0, 90, 500, 1450);  // SG90: 500 us = 0°, 1450 us ≈ 90° (2400 us 180° olurdu)
-  for (int i = 0; i < 25; i++) {
-    digitalWrite(PIN_SERVO, HIGH);
-    delayMicroseconds(pulse_us);
-    digitalWrite(PIN_SERVO, LOW);
-    delayMicroseconds(20000 - pulse_us);
+// Servonun fiziksel açıları (0-180). Maket montajına göre: 90 = kol yatay (kapalı), 180 = kol dik (açık).
+// Kol tam yatay/dik durmazsa sadece bu iki sayıyı birkaç derece değiştirin.
+#define KAPALI_ACI 90
+#define ACIK_ACI   180
+int servoSimdiki = -1;
+
+// Kütüphanesiz yazılımsal PWM; kolu derece derece (yumuşak) hedefe götürür, ani akım çekişini azaltır.
+void servoDarbe(int aci) {
+  int pulse_us = map(aci, 0, 180, 500, 2400);   // SG90: 500 us = 0°, 2400 us = 180°
+  digitalWrite(PIN_SERVO, HIGH);
+  delayMicroseconds(pulse_us);
+  digitalWrite(PIN_SERVO, LOW);
+  delayMicroseconds(20000 - pulse_us);
+}
+
+void setServoAngle(int hedef) {
+  hedef = constrain(hedef, 0, 180);
+  if (servoSimdiki < 0) servoSimdiki = hedef;     // açılışta doğrudan hedef
+  while (servoSimdiki != hedef) {
+    servoSimdiki += (hedef > servoSimdiki) ? 1 : -1;
+    servoDarbe(servoSimdiki);                      // 1 derece / 20 ms ≈ 90° için ~1.8 s
   }
+  for (int i = 0; i < 15; i++) servoDarbe(hedef);  // hedefte biraz tut
 }
 
 // MZ80: bariyer kolunun altında engel var mı? (5 okumadan çoğunluk, parazite karşı)
@@ -301,7 +315,7 @@ void setup() {
   digitalWrite(PIN_INTERNAL_LED, HIGH); // Dahili LED söndür
 
   // Bariyer kolunu başlangıçta güvenli kapalı (0°) pozisyona al
-  setServoAngle(0);
+  setServoAngle(KAPALI_ACI);
   is_barrier_open = false;
 
   randomSeed(micros());
@@ -363,7 +377,7 @@ void captureAndEvaluate() {
         digitalWrite(PIN_INTERNAL_LED, LOW); // Dahili LED yak
 
         // Servoyu 90 dereceye kaldır (Bariyeri Aç)
-        setServoAngle(90);
+        setServoAngle(ACIK_ACI);
         is_barrier_open = true;
         sendDeviceEvent("barrier_opened", "open_waiting_clear");
 
@@ -394,7 +408,7 @@ void captureAndEvaluate() {
           delay(300);
         }
         // Bariyeri kapat (0 dereceye indir)
-        setServoAngle(0);
+        setServoAngle(KAPALI_ACI);
         is_barrier_open = false;
         digitalWrite(PIN_LED_GREEN, LOW);
         digitalWrite(PIN_INTERNAL_LED, HIGH);
@@ -427,7 +441,7 @@ void captureAndEvaluate() {
 
 void loop() {
   web.handleClient();
-  // 1. Manuel seri port komutları: 'c' = fotoğraf çek ve değerlendir, 's' = sensör durumunu yazdır
+  // 1. Manuel seri port komutları: 'c' = fotoğraf çek ve değerlendir, 's' = sensör durumu, 'a' = kolu aç, 'k' = kolu kapat (test)
   if (Serial.available()) {
     char c = Serial.read();
     if (c == 'c' || c == 'C') {
@@ -437,6 +451,8 @@ void loop() {
     if (c == 's' || c == 'S') {
       Serial.printf("[SENSORLER] HC-SR04 mesafe: %.1f cm | MZ80: %s\n", readDistanceCM(), altindaEngelVar() ? "ENGEL VAR" : "bos");
     }
+    if (c == 'a' || c == 'A') { Serial.println("[TEST] Kol aciliyor"); setServoAngle(ACIK_ACI); }
+    if (c == 'k' || c == 'K') { Serial.println("[TEST] Kol kapaniyor"); setServoAngle(KAPALI_ACI); }
   }
 
   // 2. Ultrasonik sensör ile otomatik araç algılama
