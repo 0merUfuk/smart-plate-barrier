@@ -28,6 +28,8 @@
 #define TETIK_CM   12.0
 #define BOSALMA_CM 18.0
 // Kol açıldıktan sonra sensörler ne derse desin en az bu kadar açık kalır.
+// MZ80 çıkış tipi: maketteki modül NC (engel görünce HIGH). Normal (NO) tip modülde LOW yapın.
+#define MZ80_ENGEL HIGH
 #define ACIK_MIN_MS 3000
 // Süre dolduktan sonra alan bu kadar süre kesintisiz boş kalırsa kol iner.
 #define BOS_SURE_MS 1000
@@ -60,7 +62,7 @@ const char* DEVICE_ID     = "esp32-barrier-01";
 #define PIN_ECHO          13 // HC-SR04 Ultrasonik Yankı (Echo - 1k/2k direnç bölücü ile!)
 #define PIN_LED_GREEN     12 // Yeşil Durum LED'i (Anot - 220Ω ile)
 #define PIN_LED_RED        4 // Kırmızı Durum LED'i (Anot - 220Ω ile) — IO4: kartın flaşı da birlikte yanar
-#define PIN_IR             2 // MZ80 kızılötesi engel sensörü (siyah kablo). LOW = bariyer altında engel VAR
+#define PIN_IR             2 // MZ80 kızılötesi engel sensörü (siyah kablo). Engel seviyesi: MZ80_ENGEL
 #define PIN_INTERNAL_LED  33 // Dahili küçük kırmızı LED (Ters mantık: LOW = Açık)
 
 // ==================== OTURUM VE İSTEK DURUMU ====================
@@ -98,7 +100,7 @@ void setServoAngle(int hedef) {
 // MZ80: bariyer kolunun altında engel var mı? (5 okumadan çoğunluk, parazite karşı)
 bool altindaEngelVar() {
   int low = 0;
-  for (int i = 0; i < 5; i++) { if (digitalRead(PIN_IR) == LOW) low++; delay(2); }
+  for (int i = 0; i < 5; i++) { if (digitalRead(PIN_IR) == MZ80_ENGEL) low++; delay(2); }
   return low >= 3;
 }
 
