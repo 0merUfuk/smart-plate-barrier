@@ -27,6 +27,10 @@
 // Maket ölçeği: araç bu mesafeden yakına gelince fotoğraf çekilir; bu mesafeden uzaklaşınca geçiş tamamlanmış sayılır.
 #define TETIK_CM   12.0
 #define BOSALMA_CM 18.0
+// Kol açıldıktan sonra sensörler ne derse desin en az bu kadar açık kalır.
+#define ACIK_MIN_MS 3000
+// Süre dolduktan sonra alan bu kadar süre kesintisiz boş kalırsa kol iner.
+#define BOS_SURE_MS 1000
 
 const char* AUTH_TOKEN    = "smart-barrier-device-key-2026";
 const char* DEVICE_ID     = "esp32-barrier-01";
@@ -384,12 +388,14 @@ void captureAndEvaluate() {
         // Aracın geçişini bekle (Sensörün önü boşalana kadar bekle)
         Serial.println("[BEKLEME] Aracin gecisi bekleniyor (alan bosalmasi)...");
         unsigned long clear_start = 0;
+        unsigned long opened_at = millis();
         while (true) {
+          if (millis() - opened_at < ACIK_MIN_MS) { web.handleClient(); delay(100); continue; }  // en az 3 sn açık
           float dist = readDistanceCM();
           bool engel = altindaEngelVar();
           if (dist > BOSALMA_CM && !engel) { // Araç uzaklaştı VE kolun altı boş
             if (clear_start == 0) clear_start = millis();
-            if (millis() - clear_start > 2000) { // 2 saniye boyunca alan boşsa
+            if (millis() - clear_start > BOS_SURE_MS) { // alan BOS_SURE_MS boyunca boşsa
               Serial.println("[GECIS] Alan bosaldi. Bariyer kapatiliyor...");
               break;
             }
