@@ -335,6 +335,16 @@ void setup() {
   Serial.printf(">>> Kamera ayar paneli: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
+// Algılama geri bildirimi: iki LED 2 kez yanıp söner ("gördüm"), sonra ikisi yanık kalır ("kontrol ediyorum").
+void isleniyorIsigi() {
+  for (int i = 0; i < 2; i++) {
+    digitalWrite(PIN_LED_GREEN, HIGH); digitalWrite(PIN_LED_RED, HIGH); delay(120);
+    digitalWrite(PIN_LED_GREEN, LOW);  digitalWrite(PIN_LED_RED, LOW);  delay(120);
+  }
+  digitalWrite(PIN_LED_GREEN, HIGH); digitalWrite(PIN_LED_RED, HIGH);
+}
+void isiklariSondur() { digitalWrite(PIN_LED_GREEN, LOW); digitalWrite(PIN_LED_RED, LOW); }
+
 void captureAndEvaluate() {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[HATA] Wi-Fi bagli degil, istek gonderilemez.");
@@ -344,11 +354,13 @@ void captureAndEvaluate() {
 
   request_seq++;
   String request_id = "req-" + String(request_seq);
+  isleniyorIsigi();
 
   Serial.printf("\n--- Gozlem Baslatiliyor: %s ---\n", request_id.c_str());
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println("[HATA] Kare yakalanamadi (framebuffer bos)!");
+    isiklariSondur();
     return;
   }
 
@@ -367,6 +379,7 @@ void captureAndEvaluate() {
 
   int httpCode = http.POST(fb->buf, fb->len);
   esp_camera_fb_return(fb); // Kare belleğini hemen serbest bırak
+  isiklariSondur();         // "kontrol ediliyor" ışığı biter; karar ışığı aşağıda yakılır
 
   if (httpCode > 0) {
     String response = http.getString();
@@ -440,9 +453,11 @@ void captureAndEvaluate() {
       }
     } else {
       Serial.printf("[UYARI] Beklenmeyen HTTP kodu: %d\n", httpCode);
+      for (int i = 0; i < 5; i++) { digitalWrite(PIN_LED_RED, HIGH); delay(100); digitalWrite(PIN_LED_RED, LOW); delay(100); }  // sunucuya ulaşılamadı: kırmızı hızlı yanıp söner
     }
   } else {
     Serial.printf("[HATA] HTTP baglanti hatasi: %s\n", http.errorToString(httpCode).c_str());
+    for (int i = 0; i < 5; i++) { digitalWrite(PIN_LED_RED, HIGH); delay(100); digitalWrite(PIN_LED_RED, LOW); delay(100); }  // sunucuya ulaşılamadı: kırmızı hızlı yanıp söner
   }
   http.end();
 }
