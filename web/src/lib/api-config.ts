@@ -14,6 +14,7 @@ export const API_ENDPOINTS = {
   CLEAR: "/api/demo/clear",
   PLATE_ADD: "/api/plates/add",
   PLATE_REMOVE: "/api/plates/remove",
+  SYSTEM: "/api/system",
 } as const;
 
 export const API_CONFIG = {

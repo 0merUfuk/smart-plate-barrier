@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
       { source: "/api/son-goruntu", destination: `${BACKEND_URL}/api/son-goruntu` },
       { source: "/api/demo/:action(scan|clear)", destination: `${BACKEND_URL}/api/demo/:action` },
       { source: "/api/plates/:action(add|remove)", destination: `${BACKEND_URL}/api/plates/:action` },
+      { source: "/api/system", destination: `${BACKEND_URL}/api/system` },
     ];
   },
 };

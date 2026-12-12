@@ -37,7 +37,8 @@ export function Dashboard() {
         </div>
       )}
       <main id="ana-icerik" tabIndex={-1} className="dashboard-grid">
-        <BarrierStatusCard snapshot={d.snapshot} readStatus={d.readStatus} health={d.health} healthError={d.healthError} fetchedAt={d.fetchedAt} />
+        <BarrierStatusCard snapshot={d.snapshot} readStatus={d.readStatus} health={d.health} healthError={d.healthError} fetchedAt={d.fetchedAt}
+          canMutate={d.canMutate} pending={d.pending} setSystemEnabled={d.setSystemEnabled} />
         <SimulationCard snapshot={d.snapshot} readStatus={d.readStatus} canMutate={d.canMutate} pending={d.pending}
           lastScan={d.lastScan} scan={d.scan} replay={d.replay} clear={d.clear} />
         <SummaryCards snapshot={d.snapshot} readStatus={d.readStatus} />

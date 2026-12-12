@@ -206,7 +206,21 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @app.post("/api/system")
+    async def set_system(request: Request):
+        """Otomatik algılamayı aç/kapat (sunum sırasında boşuna tetiklenmesin diye)."""
+        try:
+            body = await request.json()
+            return store.set_system_enabled(body.get("enabled") if isinstance(body, dict) else None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     # ---------------- Authenticated Device Adapter Endpoints ----------------
+
+    @app.get("/api/device/v1/config")
+    def device_config(_auth: str = Depends(verify_device_auth)):
+        """Cihazın periyodik okuduğu ayarlar. system_enabled=false iken cihaz otomatik tetiklemez."""
+        return {"protocol_version": "1.0", "system_enabled": store.system_enabled()}
 
     @app.post("/api/device/v1/observations")
     async def device_observation(

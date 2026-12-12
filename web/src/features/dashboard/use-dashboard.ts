@@ -8,6 +8,7 @@ import {
   postAddPlate,
   postClear,
   postRemovePlate,
+  postSystem,
   postScan,
   type ApiErrorKind,
   type ApiResult,
@@ -20,11 +21,12 @@ import type {
   ScanRequest,
   ScanResult,
   StateSnapshot,
+  SystemResult,
 } from "../../lib/api/types";
 import { newRequestId } from "./selectors";
 
 export type ReadStatus = "loading" | "ok" | "error";
-export type MutationKind = "scan" | "replay" | "clear" | "add" | "remove";
+export type MutationKind = "scan" | "replay" | "clear" | "add" | "remove" | "system";
 
 export type MutationOutcome<T> =
   | { ok: true; data: T; refreshed: boolean }
@@ -58,6 +60,7 @@ export interface DashboardActions {
   clear: () => Promise<MutationOutcome<ClearResult>>;
   addPlate: (plate: string) => Promise<MutationOutcome<PlateChangeResult>>;
   removePlate: (plate: string) => Promise<MutationOutcome<PlateChangeResult>>;
+  setSystemEnabled: (enabled: boolean) => Promise<MutationOutcome<SystemResult>>;
 }
 
 /**
@@ -199,6 +202,7 @@ export function useDashboard(): DashboardData & DashboardActions {
   const clear = useCallback(() => mutate("clear", postClear), [mutate]);
   const addPlate = useCallback((plate: string) => mutate("add", () => postAddPlate(plate)), [mutate]);
   const removePlate = useCallback((plate: string) => mutate("remove", () => postRemovePlate(plate)), [mutate]);
+  const setSystemEnabled = useCallback((enabled: boolean) => mutate("system", () => postSystem(enabled)), [mutate]);
 
   return {
     snapshot,
@@ -217,5 +221,6 @@ export function useDashboard(): DashboardData & DashboardActions {
     clear,
     addPlate,
     removePlate,
+    setSystemEnabled,
   };
 }

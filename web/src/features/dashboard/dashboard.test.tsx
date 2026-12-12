@@ -175,3 +175,15 @@ test("reports camera contact instead of a fixed 'not connected' text", async () 
   expect(screen.getByTestId("camera-contact").textContent).toMatch(/^Kameradan son haber: \d+ sn önce$/);
   expect(screen.getByRole("banner").textContent).toContain("Simülasyon + kamera");
 });
+
+test("system toggle turns automatic detection off and on through the backend", async () => {
+  const user = await renderLoaded();
+  expect(screen.getByTestId("system-enabled").textContent).toBe("Açık");
+  await user.click(screen.getByRole("button", { name: "Sistemi kapat" }));
+  await waitFor(() => expect(screen.getByTestId("system-enabled").textContent).toBe("Kapalı"));
+  expect(backend.systemEnabled).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Sistemi aç" }));
+  await waitFor(() => expect(screen.getByTestId("system-enabled").textContent).toBe("Açık"));
+  const calls = backend.requests.filter((r) => r.url === "/api/system").map((r) => JSON.parse(String(r.init?.body)));
+  expect(calls).toEqual([{ enabled: false }, { enabled: true }]);
+});

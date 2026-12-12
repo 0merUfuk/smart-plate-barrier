@@ -41,6 +41,8 @@ export interface StateSnapshot {
   events: AccessEvent[];
   /** Cihazdan gelen son kayıt; heartbeat değildir, bağlantı kanıtı sayılmaz. */
   deviceLastSeen: DeviceContact | null;
+  /** Otomatik algılama açık mı? Kapalıyken cihaz ultrasonik tetiklemeyi yok sayar. Eski backend: true. */
+  systemEnabled: boolean;
 }
 
 export interface DeviceContact {
@@ -70,6 +72,10 @@ export interface ScanResult extends AccessEvent {
 export interface ClearResult {
   barrier: ApiBarrierState;
   barrierAction: BarrierAction;
+}
+
+export interface SystemResult {
+  systemEnabled: boolean;
 }
 
 export interface PlateChangeResult {

@@ -69,6 +69,10 @@ const char* DEVICE_ID     = "esp32-barrier-01";
 String session_id = "";
 uint32_t request_seq = 0;
 bool is_barrier_open = false;
+// Dashboard'daki "Sistemi aç/kapat" düğmesi. Kapalıyken ultrasonik sensör tetiklemez ('c' ile elle çekim yine çalışır).
+bool sistem_acik = true;
+unsigned long son_ayar_okuma = 0;
+#define AYAR_OKUMA_MS 2000
 
 // ==================== YARDIMCI FONKSİYONLAR ====================
 
@@ -138,6 +142,26 @@ void sendDeviceEvent(const String& event_type, const String& barrier_state) {
   http.end();
 }
 
+
+// Sunucudan sistemin açık/kapalı olduğunu oku (GET /api/device/v1/config). Sunucuya ulaşılamazsa son değer kalır.
+void sistemDurumunuOku() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(String(SERVER_HOST) + "/api/device/v1/config");
+  http.setTimeout(1500);
+  http.addHeader("Authorization", String("Bearer ") + AUTH_TOKEN);
+  int code = http.GET();
+  if (code == 200) {
+    String body = http.getString();
+    bool yeni = body.indexOf("\"system_enabled\":false") < 0;
+    if (yeni != sistem_acik) {
+      sistem_acik = yeni;
+      Serial.printf("[SISTEM] Otomatik algilama %s (dashboard)\n", sistem_acik ? "ACIK" : "KAPALI");
+      digitalWrite(PIN_INTERNAL_LED, sistem_acik ? HIGH : LOW);  // kapaliyken kartin arkasindaki kucuk kirmizi LED yanar
+    }
+  }
+  http.end();
+}
 
 // ==================== KAMERA AYAR PANELI (tarayicidan: http://<kart IP>/) ====================
 WebServer web(80);
@@ -332,6 +356,7 @@ void setup() {
   setupWiFi();
   web.on("/", webRoot); web.on("/jpg", webJpg); web.on("/set", webSet); web.on("/sifirla", webReset);
   web.begin();
+  sistemDurumunuOku();
   Serial.printf(">>> Kamera ayar paneli: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
@@ -472,14 +497,20 @@ void loop() {
       return;
     }
     if (c == 's' || c == 'S') {
-      Serial.printf("[SENSORLER] HC-SR04 mesafe: %.1f cm | MZ80: %s\n", readDistanceCM(), altindaEngelVar() ? "ENGEL VAR" : "bos");
+      Serial.printf("[SENSORLER] HC-SR04 mesafe: %.1f cm | MZ80: %s | Sistem: %s\n", readDistanceCM(), altindaEngelVar() ? "ENGEL VAR" : "bos", sistem_acik ? "ACIK" : "KAPALI");
     }
     if (c == 'a' || c == 'A') { Serial.println("[TEST] Kol aciliyor"); setServoAngle(ACIK_ACI); }
     if (c == 'k' || c == 'K') { Serial.println("[TEST] Kol kapaniyor"); setServoAngle(KAPALI_ACI); }
   }
 
-  // 2. Ultrasonik sensör ile otomatik araç algılama
-  if (!is_barrier_open) {
+  // 2. Dashboard'daki aç/kapat ayarını belli aralıklarla oku
+  if (millis() - son_ayar_okuma > AYAR_OKUMA_MS) {
+    son_ayar_okuma = millis();
+    sistemDurumunuOku();
+  }
+
+  // 3. Ultrasonik sensör ile otomatik araç algılama (sistem kapalıyken yok sayılır)
+  if (sistem_acik && !is_barrier_open) {
     float dist = readDistanceCM();
     if (dist > 1.0 && dist < TETIK_CM) { // Araç TETIK_CM'den yakına geldiğinde
       Serial.printf("\n[SENSOR] Arac algilandi! Mesafe: %.1f cm. Plaka okuma tetikleniyor...\n", dist);

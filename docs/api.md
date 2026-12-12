@@ -21,6 +21,8 @@ Maksimum gövde 8192 bayt. Yerel demo tarayıcısı içindir; üretim veya cihaz
 | POST | `/api/demo/clear` | Manuel alan boşluğu doğrulaması |
 | POST | `/api/plates/add` | Sentetik izinli plaka ekleme |
 | POST | `/api/plates/remove` | İzinli plaka silme |
+| POST | `/api/system` | Otomatik algılamayı aç/kapat: `{"enabled": true\|false}` → `{"system_enabled": ...}`; boolean değilse 400 |
+| GET | `/api/son-goruntu` | Cihazdan gelen son kamera karesi (`image/jpeg`); henüz yoksa 404 |
 
 ### İstek örneği (POST /api/demo/scan)
 
@@ -51,6 +53,9 @@ Maksimum gövde 8192 bayt. Yerel demo tarayıcısı içindir; üretim veya cihaz
 - `device_last_seen`: cihazdan gelen son kayıt (gözlem veya olay), yoksa `null`.
   Biçim: `{"device_id":"esp32-barrier-01","at":"2026-11-29T10:00:00.000+00:00"}`.
   Heartbeat değildir; cihazın şu an bağlı olduğunu kanıtlamaz.
+- `system_enabled`: otomatik algılama açık mı (varsayılan `true`). `false` iken cihaz ultrasonik
+  tetiklemeyi yok sayar; elle çekim ve bariyer güvenlik kuralları değişmez. Eski backend'de alan yoksa
+  dashboard `true` kabul eder.
 
 Kamera gözlemi bariyer durumunu kendisi değiştirmez; kolu cihaz hareket ettirir ve olayla bildirir.
 Dashboard iki listeyi zamana göre birleştirip toplam son 50 kaydı gösterir.
@@ -154,6 +159,12 @@ Bariyer donanımının hareket tamamlama, alan algılama veya arıza telemetrisi
   - `barrier_state` alanı yalnızca kayıt için saklanır, geçişi belirlemez.
 - Yanıt: `{"status":"ok","event_id":"...","duplicate":false,"recorded_at":"...","barrier":"open_waiting_clear","barrier_action":"open"}`.
   Tekrar yanıtında `barrier` / `barrier_action` yoktur.
+
+### GET /api/device/v1/config
+
+Cihazın birkaç saniyede bir okuduğu ayarlar. Yetkilendirme diğer cihaz uçlarıyla aynıdır (401 eksik/geçersiz belirteç).
+- Yanıt: `{"protocol_version":"1.0","system_enabled":true}`.
+- `system_enabled=false` iken cihaz otomatik algılamayla fotoğraf çekmez; sunucuya ulaşılamazsa cihaz son bildiği değeri kullanır.
 
 ---
 

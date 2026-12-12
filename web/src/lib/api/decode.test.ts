@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { makeEvent } from "../../test/fake-backend";
-import { decodeClearResult, decodeHealth, decodePlateChange, decodeScanResult, decodeState, ProtocolError } from "./decode";
+import { decodeClearResult, decodeHealth, decodePlateChange, decodeScanResult, decodeState, decodeSystemResult, ProtocolError } from "./decode";
 
 const state = {
   mode: "simulation", real_ocr: false, physical_hardware: false, barrier: "closed",
@@ -103,5 +103,14 @@ describe("mutation results", () => {
       .toEqual({ barrier: "closed", barrierAction: "close" });
     expect(decodePlateChange({ plate: "34ABC123", added: true })).toEqual({ plate: "34ABC123", added: true });
     expect(decodeHealth({ status: "ok", version: "0.2.0", mode: "device_and_simulation" }).version).toBe("0.2.0");
+  });
+});
+
+describe("system_enabled", () => {
+  test("defaults to true for older backends and rejects malformed toggle results", () => {
+    expect(decodeState(state).systemEnabled).toBe(true);
+    expect(decodeState({ ...state, system_enabled: false }).systemEnabled).toBe(false);
+    expect(decodeSystemResult({ system_enabled: false })).toEqual({ systemEnabled: false });
+    expect(() => decodeSystemResult({ system_enabled: "no" })).toThrow(ProtocolError);
   });
 });
