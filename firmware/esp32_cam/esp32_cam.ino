@@ -26,7 +26,7 @@
 
 // Maket ölçeği: araç bu mesafeden yakına gelince fotoğraf çekilir; bu mesafeden uzaklaşınca geçiş tamamlanmış sayılır.
 #define TETIK_CM   12.0
-#define BOSALMA_CM 18.0
+#define BOSALMA_CM 15.0
 // Kol açıldıktan sonra sensörler ne derse desin en az bu kadar açık kalır.
 // MZ80 çıkış tipi: maketteki modül NC (engel görünce HIGH). Normal (NO) tip modülde LOW yapın.
 #define MZ80_ENGEL HIGH
