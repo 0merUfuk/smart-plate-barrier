@@ -357,6 +357,9 @@ void setup() {
   web.on("/", webRoot); web.on("/jpg", webJpg); web.on("/set", webSet); web.on("/sifirla", webReset);
   web.begin();
   sistemDurumunuOku();
+  // Açılışta kol fiziksel olarak kapalı konuma getirildi. Kart açık kol varken yeniden başladıysa
+  // (ör. güç düşmesi) sunucu ve dijital ikiz hâlâ "açık" sanmasın diye kapalı durumu bildir.
+  sendDeviceEvent("barrier_closed", "closed");
   Serial.printf(">>> Kamera ayar paneli: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 

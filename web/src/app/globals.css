@@ -451,7 +451,8 @@ h2 { font-size: var(--type-section-title); line-height: 28px; font-weight: 600; 
   .page-header { min-height: 112px; }
   .header-context { align-items: flex-end; }
   .dashboard-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .status-card, .distribution-card { grid-column: span 8; }
+  .status-card { grid-column: span 8; }
+  .distribution-card { grid-column: 1 / -1; }
   .simulation-card, .recent-card, .summary-card, .summary-wide { grid-column: span 4; }
   .model3d-card { grid-column: 1 / -1; }
   .info-grid > div { padding: var(--space-4); }

@@ -7,7 +7,6 @@ const items: { id: string; label: string; icon: IconName }[] = [
   { id: "genel-bakis", label: "Genel Bakış", icon: "overview" },
   { id: "erisim-denemeleri", label: "Erişim Denemeleri", icon: "records" },
   { id: "izinli-plakalar", label: "İzinli Plakalar", icon: "plates" },
-  { id: "simulasyon", label: "Simülasyon", icon: "simulation" },
   { id: "dijital-ikiz", label: "3D Simülasyon", icon: "cube" },
 ];
 

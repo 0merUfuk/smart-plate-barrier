@@ -46,7 +46,7 @@ export function BarrierStatusCard({ snapshot, readStatus, health, healthError, f
         <div><dt>Backend sürümü</dt><dd>{health ? health.version : healthError ? "Alınamadı" : "Bilinmiyor"}</dd></div>
         <div><dt>Kamera</dt><dd data-testid="camera-contact">{snapshot ? cameraContactText(snapshot.deviceLastSeen, fetchedAt) : "Bilinmiyor"}</dd></div>
       </dl>
-      <p className="safety-note"><Icon name="shield" />Durum, kartın bildirdiği hareketlerle ve sanal denemelerle güncellenir; anlık sensör ölçümü değildir.</p>
+      <p className="safety-note"><Icon name="shield" />Durum, ESP32&apos;nin bildirdiği bariyer hareketleriyle güncellenir; anlık sensör ölçümü değildir.</p>
     </Card>
   );
 }

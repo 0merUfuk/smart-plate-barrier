@@ -17,7 +17,7 @@ export function PageHeader({ fetchedAt = null, stale = false, refreshing = false
   return <header className="page-header">
     <div className="page-identity"><p className="project-name">Akıllı Plaka Tanıma ve Bariyer Sistemi</p><h1>Genel Bakış</h1></div>
     <div className="header-context">
-      <span className="mode-badge"><Icon name="simulation" />{cameraSeen ? "Simülasyon + kamera" : "Simülasyon"}</span>
+      <span className="mode-badge"><Icon name="simulation" />{cameraSeen ? "Canlı sistem · kamera" : "Canlı sistem"}</span>
       <p>{cameraStatus ?? "Kamera bilgisi yok."}</p>
       {onRefresh && <div className="header-refresh">
         <p className="text-caption text-secondary" role="status" aria-live="polite">

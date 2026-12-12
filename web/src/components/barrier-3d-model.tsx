@@ -6,7 +6,6 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { AccessEvent, Decision, StateSnapshot } from "../lib/api/types";
 import {
   ledState,
-  nextBarrierPosition,
   RED_LED_FLASH_MS,
   SERVO_TRAVEL_MS,
   toBarrierPosition,
@@ -40,15 +39,6 @@ const DECISION_LABELS: Record<Decision, string> = {
   error: "HATA",
 };
 
-function previewEvent(decision: Decision, plate: string, confidence: number, reason: string): AccessEvent {
-  const now = new Date();
-  const requestId = `preview-${now.getTime()}`;
-  return {
-    id: `preview:${requestId}`, source: "demo", requestId, plate, confidence, decision, reason,
-    barrierAction: "none", createdAt: now.toISOString(),
-  };
-}
-
 function isJSDOM(): boolean {
   return typeof navigator !== "undefined" && navigator.userAgent.includes("jsdom");
 }
@@ -81,11 +71,8 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
 
-  // Yerel önizleme (null ise canlı veri gösterilir)
-  const [preview, setPreview] = useState<DisplayState | null>(null);
   const [redFlash, setRedFlash] = useState(false);
 
-  const previewRef = useRef<DisplayState | null>(null);
   const lastSeenRequestIdRef = useRef<string | null | undefined>(undefined);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -99,24 +86,15 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
   const live: DisplayState | null = snapshot
     ? { barrier: toBarrierPosition(snapshot.barrier), event: snapshot.events[0] ?? null }
     : null;
-  const view: DisplayState | null = preview ?? live;
-  const barrier = view?.barrier ?? null;
-  const event = view?.event ?? null;
-
-  useEffect(() => {
-    previewRef.current = preview;
-  }, [preview]);
+  // Dijital ikiz yalnızca gerçek sistemi gösterir: bariyer durumu ESP32'nin bildirdiği hareketlerden gelir.
+  const barrier = live?.barrier ?? null;
+  const event = live?.event ?? null;
 
   // Kırmızı LED: firmware gibi karar sonrası 3 sn yanar
   const flashRed = useCallback(() => {
     clearTimeout(flashTimerRef.current);
     setRedFlash(true);
     flashTimerRef.current = setTimeout(() => setRedFlash(false), RED_LED_FLASH_MS);
-  }, []);
-
-  const stopFlash = useCallback(() => {
-    clearTimeout(flashTimerRef.current);
-    setRedFlash(false);
   }, []);
 
   useEffect(() => () => clearTimeout(flashTimerRef.current), []);
@@ -137,7 +115,7 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
     const seen = lastSeenRequestIdRef.current;
     lastSeenRequestIdRef.current = latestId;
     if (seen !== undefined && latestId !== null && latestId !== seen && latestDecision !== null
-        && triggersRedLed(latestDecision) && previewRef.current === null) {
+        && triggersRedLed(latestDecision)) {
       flashRed();
     }
   }, [hasSnapshot, latestId, latestDecision, flashRed]);
@@ -577,35 +555,6 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
     };
   }, []);
 
-  // Yerel önizleme aksiyonları: aynı bariyer kurallarına uyar, API'ye istek atmaz
-  function previewBase(current: DisplayState | null): DisplayState {
-    return current ?? live ?? { barrier: "closed", event: null };
-  }
-
-  function handleTestAllow() {
-    stopFlash();
-    const base = previewBase(preview);
-    setPreview({
-      barrier: nextBarrierPosition(base.barrier, "grant"),
-      event: previewEvent("allow", "34DMO01", 0.98, "exact_match"),
-    });
-  }
-
-  function handleTestDeny() {
-    const base = previewBase(preview);
-    // Ret hareket üretmez: açık bariyer kapanmaz, kapalı bariyer açılmaz
-    setPreview({
-      barrier: nextBarrierPosition(base.barrier, "no_grant"),
-      event: previewEvent("deny", "34XYZ99", 0.93, "not_in_allowlist"),
-    });
-    flashRed();
-  }
-
-  function handleTestClear() {
-    const base = previewBase(preview);
-    setPreview({ ...base, barrier: nextBarrierPosition(base.barrier, "clear") });
-  }
-
   const handleResetCamera = useCallback(() => {
     if (cameraRef.current && controlsRef.current) {
       cameraRef.current.position.set(15, 12, 15);
@@ -614,16 +563,9 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
     }
   }, []);
 
-  const handleSyncWithApi = useCallback(() => {
-    stopFlash();
-    setPreview(null);
-  }, [stopFlash]);
-
   const barrierLabel = barrier === null ? "Bilinmiyor" : barrier === "open" ? "AÇIK (90°) · alan boşluğu bekleniyor" : "KAPALI (0°)";
   const decisionClass = event === null ? "" : event.decision === "allow" ? "hud-allow" : "hud-deny";
-  const connectionLabel = preview !== null
-    ? "Yerel önizleme · API verisi gösterilmiyor"
-    : connection === "live"
+  const connectionLabel = connection === "live"
       ? "FastAPI bağlı (canlı)"
       : connection === "connecting"
         ? "API'ye bağlanılıyor"
@@ -649,7 +591,7 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
           <strong>Karar:</strong> {event ? DECISION_LABELS[event.decision] : "BEKLEMEDE"}
         </div>
 
-        <div className={`hud-pill api-status-pill ${preview === null && connection === "live" ? "api-live" : "api-waiting"}`} data-testid="hud-connection">
+        <div className={`hud-pill api-status-pill ${connection === "live" ? "api-live" : "api-waiting"}`} data-testid="hud-connection">
           <Icon name="link" />
           <span>{connectionLabel}</span>
         </div>
@@ -660,33 +602,16 @@ export function Barrier3DModel({ snapshot, connection }: Barrier3DModelProps) {
 
       {/* Alt Kontrol ve Bilgi Çubuğu */}
       <div className="model3d-control-bar">
-        <div className="action-buttons" role="group" aria-label="Yerel önizleme testleri">
-          <button type="button" className="test-btn btn-allow" onClick={handleTestAllow}>
-            Test: İzin Verildi (Aç)
-          </button>
-          <button type="button" className="test-btn btn-deny" onClick={handleTestDeny}>
-            Test: Erişim Reddi
-          </button>
-          <button type="button" className="test-btn btn-close" onClick={handleTestClear}>
-            Test: Alan Boşaldı (Kapat)
-          </button>
-        </div>
-
         <div className="tool-buttons">
           <button type="button" className="tool-btn" onClick={handleResetCamera} title="Kamera Açısını Sıfırla">
             Kamerayı Sıfırla
           </button>
-          {preview !== null && (
-            <button type="button" className="tool-btn btn-sync" onClick={handleSyncWithApi} title="Canlı API verilerini dinlemeye geri dön">
-              Canlı API&apos;ye Dön
-            </button>
-          )}
         </div>
       </div>
 
       <div className="model3d-endpoint-note">
         <span className="text-secondary text-caption">
-          <strong>Veri kaynağı:</strong> <code>/api/state</code> (dashboard ile ortak) · Fare ile sürükleyerek maketi 360° inceleyebilirsiniz. Test düğmeleri yalnızca yerel önizlemedir; sunucuya veya cihaza komut göndermez.
+          <strong>Veri kaynağı:</strong> <code>/api/state</code> (dashboard ile ortak) · Kol, ESP32&apos;nin bildirdiği gerçek bariyer hareketleriyle açılıp kapanır. Fare ile sürükleyerek maketi 360° inceleyebilirsiniz.
         </span>
         <span className="text-secondary text-caption">
           Son kayıt: {event ? new Date(event.createdAt).toLocaleTimeString("tr-TR") : "Henüz kayıt yok"}
