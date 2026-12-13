@@ -82,6 +82,7 @@ unsigned long son_ayar_okuma = 0;
 #define KESIF_PORT 47800
 WiFiUDP kesifUdp;
 String sunucuAdresi = SERVER_HOST;
+bool durumuYenidenBildir = false;   // sunucu yeni bulununca kapalı durumu tekrar bildir
 
 void kesifPaketiniOku() {
   int boy = kesifUdp.parsePacket();
@@ -95,6 +96,7 @@ void kesifPaketiniOku() {
   String yeni = "http://" + kesifUdp.remoteIP().toString() + ":" + m.substring(14);
   if (yeni != sunucuAdresi) {
     sunucuAdresi = yeni;
+    durumuYenidenBildir = true;
     Serial.printf("[KESIF] Sunucu bulundu: %s\n", sunucuAdresi.c_str());
   }
 }
@@ -394,11 +396,12 @@ void setup() {
   web.on("/", webRoot); web.on("/jpg", webJpg); web.on("/set", webSet); web.on("/sifirla", webReset);
   web.begin();
   kesifUdp.begin(KESIF_PORT);
-  sunucuyuBekle(5000);
+  sunucuyuBekle(8000);
   sistemDurumunuOku();
   // Açılışta kol fiziksel olarak kapalı konuma getirildi. Kart açık kol varken yeniden başladıysa
   // (ör. güç düşmesi) sunucu ve dijital ikiz hâlâ "açık" sanmasın diye kapalı durumu bildir.
   sendDeviceEvent("barrier_closed", "closed");
+  durumuYenidenBildir = false;
   Serial.printf(">>> Kamera ayar paneli: http://%s/\n", WiFi.localIP().toString().c_str());
 }
 
@@ -532,6 +535,10 @@ void captureAndEvaluate() {
 void loop() {
   web.handleClient();
   kesifPaketiniOku();   // sunucunun IP'si değişirse yeni adrese geç
+  if (durumuYenidenBildir && !is_barrier_open) {   // yeni bulunan sunucu ve dijital ikiz güncel durumu bilsin
+    durumuYenidenBildir = false;
+    sendDeviceEvent("barrier_closed", "closed");
+  }
   // 1. Manuel seri port komutları: 'c' = fotoğraf çek ve değerlendir, 's' = sensör durumu, 'a' = kolu aç, 'k' = kolu kapat (test)
   if (Serial.available()) {
     char c = Serial.read();
