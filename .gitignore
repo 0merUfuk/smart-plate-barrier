@@ -13,3 +13,9 @@ output/
 .DS_Store
 .coverage
 htmlcov/
+
+# ESP32 yerel ayarları (Wi-Fi şifresi)
+firmware/esp32_cam/ayarlar.h
+# Windows kurulum/sunucu logları
+*_log.txt
+ip.txt

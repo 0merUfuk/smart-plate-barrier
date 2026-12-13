@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { decodeState } from "../lib/api/decode";
 import { makeEvent } from "../test/fake-backend";
 import { Barrier3DModel } from "./barrier-3d-model";
@@ -35,22 +34,12 @@ test("reports an unknown state before any successful read", () => {
   expect(text("hud-plate")).toContain("Kayıt yok");
 });
 
-test("a preview deny never closes an open barrier; only area clear does", async () => {
-  const user = userEvent.setup();
-  render(<Barrier3DModel snapshot={snapshot("closed", [])} connection="live" />);
+test("follows only the real system: no local test controls, arm state comes from the device", () => {
+  const { rerender } = render(<Barrier3DModel snapshot={snapshot("closed", [])} connection="live" />);
+  expect(screen.queryByRole("button", { name: /Test|İzin Verildi|Erişim Reddi|Alan Boşaldı|Canlı API/ })).toBeNull();
   expect(text("hud-barrier")).toContain("KAPALI");
-
-  await user.click(screen.getByRole("button", { name: /İzin Verildi/ }));
+  rerender(<Barrier3DModel snapshot={snapshot("open_waiting_clear")} connection="live" />);
   expect(text("hud-barrier")).toContain("AÇIK");
-  expect(text("hud-connection")).toContain("Yerel önizleme");
-
-  await user.click(screen.getByRole("button", { name: /Erişim Reddi/ }));
-  expect(text("hud-decision")).toContain("ERİŞİM REDDİ");
-  expect(text("hud-barrier")).toContain("AÇIK");
-
-  await user.click(screen.getByRole("button", { name: /Alan Boşaldı/ }));
+  rerender(<Barrier3DModel snapshot={snapshot("closed")} connection="live" />);
   expect(text("hud-barrier")).toContain("KAPALI");
-
-  await user.click(screen.getByRole("button", { name: /Canlı API/ }));
-  expect(text("hud-connection")).not.toContain("Yerel önizleme");
 });

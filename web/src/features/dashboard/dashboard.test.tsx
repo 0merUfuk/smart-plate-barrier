@@ -26,6 +26,12 @@ async function renderLoaded() {
   return user;
 }
 
+test("no synthetic test controls remain on the dashboard", async () => {
+  await renderLoaded();
+  expect(screen.queryByRole("button", { name: /Sentetik gözlem oluştur/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Alanı boş doğrula" })).toBeNull();
+});
+
 test("shows loading first, then backend data without inventing values", async () => {
   render(<Dashboard />);
   expect(region("Sanal bariyer").getByText(/Durum alınıyor/)).toBeTruthy();
@@ -36,54 +42,6 @@ test("shows loading first, then backend data without inventing values", async ()
   expect(screen.getByTestId("metric-plates").textContent).toBe("2");
   expect(region("Erişim Denemeleri").getByText("Henüz erişim denemesi yok.")).toBeTruthy();
   expect(region("İzinli Plakalar").getByText("34DMO01")).toBeTruthy();
-});
-
-test("a synthetic allow opens the virtual barrier and every card agrees", async () => {
-  const user = await renderLoaded();
-  await user.click(screen.getByRole("button", { name: /Sentetik gözlem oluştur/ }));
-  const dialog = within(screen.getByRole("dialog", { name: "Sentetik gözlem" }));
-  await user.type(dialog.getByLabelText("Sentetik plaka metni"), "34 DMO 01");
-  await user.click(dialog.getByRole("button", { name: "Gözlemi gönder" }));
-
-  await waitFor(() => expect(barrierText()).toBe("Açık — alan boşluğu bekleniyor"));
-  expect(region("Simülasyon").getByRole("status").textContent).toContain("İzin verildi");
-  expect(screen.getByTestId("metric-allow").textContent).toBe("1 / 1");
-  expect(screen.getByTestId("count-allow").textContent).toBe("1 / 1");
-  expect(screen.getByTestId("hud-barrier").textContent).toContain("AÇIK");
-});
-
-test("replaying the same observation reuses its request_id and creates no new record", async () => {
-  const user = await renderLoaded();
-  await user.click(screen.getByRole("button", { name: /Sentetik gözlem oluştur/ }));
-  const dialog = within(screen.getByRole("dialog", { name: "Sentetik gözlem" }));
-  await user.type(dialog.getByLabelText("Sentetik plaka metni"), "35 ABC 999");
-  await user.click(dialog.getByRole("button", { name: "Gözlemi gönder" }));
-  await waitFor(() => expect(screen.getByTestId("metric-attempts").textContent).toBe("1"));
-
-  await user.click(screen.getByRole("button", { name: "Aynı gözlemi tekrarla" }));
-  await waitFor(() => expect(region("Simülasyon").getByRole("status").textContent).toContain("Tekrar istek"));
-  expect(screen.getByTestId("metric-attempts").textContent).toBe("1");
-
-  const scans = backend.requests.filter((r) => r.url === "/api/demo/scan").map((r) => JSON.parse(String(r.init?.body)));
-  expect(scans).toHaveLength(2);
-  expect(scans[1]).toEqual(scans[0]);
-});
-
-test("area clear is only available while open and requires confirmation", async () => {
-  backend.barrier = "open_waiting_clear";
-  const user = await renderLoaded();
-  const clearButton = region("Simülasyon").getByRole("button", { name: "Alanı boş doğrula" }) as HTMLButtonElement;
-  expect(clearButton.disabled).toBe(false);
-
-  await user.click(clearButton);
-  const dialog = within(screen.getByRole("dialog", { name: "Alan boşluğunu doğrula" }));
-  await user.click(dialog.getByRole("button", { name: "İptal" }));
-  expect(backend.requests.some((r) => r.url === "/api/demo/clear")).toBe(false);
-
-  await user.click(clearButton);
-  await user.click(within(screen.getByRole("dialog", { name: "Alan boşluğunu doğrula" })).getByRole("button", { name: "Alanı boş doğrula" }));
-  await waitFor(() => expect(barrierText()).toBe("Kapalı"));
-  expect(clearButton.disabled).toBe(true);
 });
 
 test("adding and removing allowed plates refreshes the list; invalid input is kept", async () => {
@@ -114,7 +72,7 @@ test("a failed refresh keeps the last data marked as stale and locks mutations",
 
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Eski veri"));
   expect(barrierText()).toBe("Kapalı");
-  expect((screen.getByRole("button", { name: /Sentetik gözlem oluştur/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Sistemi kapat" }) as HTMLButtonElement).disabled).toBe(true);
   expect((region("İzinli Plakalar").getByRole("button", { name: "Ekle" }) as HTMLButtonElement).disabled).toBe(true);
 
   backend.stateDown = false;
@@ -173,5 +131,17 @@ test("reports camera contact instead of a fixed 'not connected' text", async () 
   vi.stubGlobal("fetch", backend.fetch);
   await renderLoaded();
   expect(screen.getByTestId("camera-contact").textContent).toMatch(/^Kameradan son haber: \d+ sn önce$/);
-  expect(screen.getByRole("banner").textContent).toContain("Simülasyon + kamera");
+  expect(screen.getByRole("banner").textContent).toContain("Canlı sistem · kamera");
+});
+
+test("system toggle turns automatic detection off and on through the backend", async () => {
+  const user = await renderLoaded();
+  expect(screen.getByTestId("system-enabled").textContent).toBe("Açık");
+  await user.click(screen.getByRole("button", { name: "Sistemi kapat" }));
+  await waitFor(() => expect(screen.getByTestId("system-enabled").textContent).toBe("Kapalı"));
+  expect(backend.systemEnabled).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Sistemi aç" }));
+  await waitFor(() => expect(screen.getByTestId("system-enabled").textContent).toBe("Açık"));
+  const calls = backend.requests.filter((r) => r.url === "/api/system").map((r) => JSON.parse(String(r.init?.body)));
+  expect(calls).toEqual([{ enabled: false }, { enabled: true }]);
 });

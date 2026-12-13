@@ -11,6 +11,7 @@ import {
   type PlateChangeResult,
   type ScanResult,
   type StateSnapshot,
+  type SystemResult,
 } from "./types";
 
 /** Sunucu yanıtı beklenen sözleşmeye uymadığında fırlatılır. */
@@ -136,6 +137,7 @@ export function decodeState(value: unknown): StateSnapshot {
     allowedPlates: data.allowed_plates.map((plate, i) => string(plate, `allowed_plates[${i}]`)),
     events: mergeEvents(data.events.map(decodeEvent), observations.map(decodeDeviceObservation)),
     deviceLastSeen: decodeDeviceContact(data.device_last_seen),
+    systemEnabled: optionalBoolean(data.system_enabled) ?? true,
   };
 }
 
@@ -163,4 +165,10 @@ export function decodePlateChange(value: unknown): PlateChangeResult {
   const data = record(value, "plate result");
   if (typeof data.added !== "boolean") throw new ProtocolError("added must be a boolean");
   return { plate: string(data.plate, "plate"), added: data.added };
+}
+
+export function decodeSystemResult(value: unknown): SystemResult {
+  const data = record(value, "system result");
+  if (typeof data.system_enabled !== "boolean") throw new ProtocolError("system_enabled must be a boolean");
+  return { systemEnabled: data.system_enabled };
 }

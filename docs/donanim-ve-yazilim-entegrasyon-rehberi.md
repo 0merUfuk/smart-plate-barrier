@@ -91,7 +91,8 @@ Tüm donanım bağlantıları aşağıdaki tabloya göre yapılmalıdır:
 | **GPIO 15** | HC-SR04 Ultrasonik Sensör | Trig | Çıkış | 3.3V | Mesafe ölçümü için 10µs tetikleme darbesi. |
 | **GPIO 13** | HC-SR04 Ultrasonik Sensör | Echo (Direnç sonrası) | Giriş | **3.3V (Bölünmüş)** | Echo 5V -> 1kΩ / 2kΩ bölücüden geçip GPIO 13'e girer. |
 | **GPIO 12** | Yeşil LED | Anot (+) [Uzun bacak] | Çıkış | 3.3V (220Ω seri) | Plaka izinli (`allow`) olduğunda yanar. |
-| **GPIO 2** | Kırmızı LED | Anot (+) [Uzun bacak] | Çıkış | 3.3V (220Ω seri) | Plaka ret (`deny` / `unreadable`) durumunda yanar. |
+| **GPIO 4** | Kırmızı LED | Anot (+) [Uzun bacak] | Çıkış | 3.3V (220Ω seri) | Plaka ret (`deny` / `unreadable`) durumunda yanar. GPIO 4 kartın flaş LED'ine de bağlıdır; flaş da birlikte yanar. |
+| **GPIO 2** | MZ80 (E18-D80NK) kızılötesi engel sensörü | Sinyal (Siyah) | Giriş (dahili pull-up) | Açık kollektör | `LOW` = bariyer altında engel var. Bariyer, engel varken kapanmaz. Kahverengi 5V, mavi GND. |
 | **GPIO 33** | Dahili Kart LED'i (Kırmızı) | Dahili | Çıkış | 3.3V | Kart üzerindeki küçük bildirim ışığı (Ters mantık). |
 | **GPIO 0** | Programlayıcı / Jumper | GND (Sadece yüklemede) | Giriş | 0V | Kod yüklerken GND'ye takın; çalışma anında sökün. |
 | **U0R (GPIO 3)** | Programlayıcı (FTDI) | TXD | Giriş | 3.3V / 5V | Seri yükleme alıcı pini. |
@@ -119,15 +120,16 @@ Firmware kaynak kodu: [`firmware/esp32_cam/esp32_cam.ino`](file:///Users/omerufu
    - **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)`
    - **Port:** Programlayıcının bağlı olduğu COM portu (Windows: `COMx`, Mac: `/dev/cu.usbserial-...`)
 
+   > **Sahada doğrulanan alternatif:** Yükleme `No serial data received` veya `Invalid head of packet` hatası verirse kartı **ESP32 Wrover Module**, **Upload Speed: 115200**, **Flash Mode: DIO** seçerek yükleyin.
+
 ### B. Kod İçindeki Ayarların Güncellenmesi
-[`firmware/esp32_cam/esp32_cam.ino`](file:///Users/omerufuk/Repositories/smart-plate-barrier/firmware/esp32_cam/esp32_cam.ino) dosyasını açın ve en baştaki satırları kendi ortamınıza göre düzenleyin:
+Wi-Fi ve sunucu adresi koddan ayrı tutulur. [`firmware/esp32_cam/ayarlar.ornek.h`](../firmware/esp32_cam/ayarlar.ornek.h) dosyasını aynı klasörde `ayarlar.h` adıyla kopyalayın ve düzenleyin (`ayarlar.h` `.gitignore` içindedir, şifre GitHub'a gönderilmez):
 ```cpp
 const char* WIFI_SSID     = "EV_VEYA_OFIS_WIFI_ADINIZ";
-const char* WIFI_PASSWORD = "WIFI_PAROLANIZ";
+const char* WIFI_PASSWORD = "WIFI_SIFRENIZ";
 
-// PC'nizin yerel IP adresi (terminalde 'ifconfig' veya 'ipconfig' ile öğrenin)
+// PC'nizin yerel IP adresi (Windows'ta BASLAT.bat gösterir veya 'ipconfig')
 const char* SERVER_HOST   = "http://192.168.1.50:8000";
-const char* AUTH_TOKEN    = "smart-barrier-device-key-2026";
 ```
 
 ### C. Karta Kod Yükleme Adımları (Flash İşlemi)

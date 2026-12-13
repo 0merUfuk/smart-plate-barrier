@@ -43,7 +43,7 @@ export function AccessAttempts({ snapshot, readStatus }: Props) {
       ) : events.length === 0 ? (
         <div className="wide-placeholder">
           <p className="placeholder-title">Henüz erişim denemesi yok.</p>
-          <p className="text-secondary">Simülasyon bölümünden sentetik gözlem gönderebilirsiniz.</p>
+          <p className="text-secondary">Araç kameraya yaklaşınca ya da seri monitörde c komutuyla kayıt oluşur.</p>
         </div>
       ) : (
         <>

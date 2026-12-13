@@ -10,7 +10,6 @@ import { BarrierStatusCard } from "./barrier-status-card";
 import { DecisionDistribution } from "./decision-distribution";
 import { cameraContactText, formatTime } from "./labels";
 import { RecentObservation } from "./recent-observation";
-import { SimulationCard } from "./simulation-card";
 import { SummaryCards } from "./summary-cards";
 import { useDashboard } from "./use-dashboard";
 
@@ -37,16 +36,9 @@ export function Dashboard() {
         </div>
       )}
       <main id="ana-icerik" tabIndex={-1} className="dashboard-grid">
-        <BarrierStatusCard snapshot={d.snapshot} readStatus={d.readStatus} health={d.health} healthError={d.healthError} fetchedAt={d.fetchedAt} />
-        <SimulationCard snapshot={d.snapshot} readStatus={d.readStatus} canMutate={d.canMutate} pending={d.pending}
-          lastScan={d.lastScan} scan={d.scan} replay={d.replay} clear={d.clear} />
-        <SummaryCards snapshot={d.snapshot} readStatus={d.readStatus} />
-        <DecisionDistribution snapshot={d.snapshot} readStatus={d.readStatus} />
+        <BarrierStatusCard snapshot={d.snapshot} readStatus={d.readStatus} health={d.health} healthError={d.healthError} fetchedAt={d.fetchedAt}
+          canMutate={d.canMutate} pending={d.pending} setSystemEnabled={d.setSystemEnabled} />
         <RecentObservation snapshot={d.snapshot} readStatus={d.readStatus} />
-        <AccessAttempts snapshot={d.snapshot} readStatus={d.readStatus} />
-        <AllowedPlates snapshot={d.snapshot} readStatus={d.readStatus} canMutate={d.canMutate} pending={d.pending}
-          addPlate={d.addPlate} removePlate={d.removePlate} />
-
         {/* 3D Dijital İkiz: dashboard ile aynı veri kaynağını kullanır */}
         <Card id="dijital-ikiz" titleId="model3d-title" className="model3d-card">
           <div className="card-heading">
@@ -58,10 +50,16 @@ export function Dashboard() {
           </div>
           <Barrier3DModel snapshot={d.snapshot} connection={connection} />
         </Card>
+        <SummaryCards snapshot={d.snapshot} readStatus={d.readStatus} />
+        <DecisionDistribution snapshot={d.snapshot} readStatus={d.readStatus} />
+        <AccessAttempts snapshot={d.snapshot} readStatus={d.readStatus} />
+        <AllowedPlates snapshot={d.snapshot} readStatus={d.readStatus} canMutate={d.canMutate} pending={d.pending}
+          addPlate={d.addPlate} removePlate={d.removePlate} />
+
       </main>
       <footer className="page-footer">
         <span>Geliştirme aşaması</span>
-        <span>Sentetik denemeler ve yerel kamera gözlemleri · Erişim kararı, gerçekleşmiş geçiş kanıtı değildir.</span>
+        <span>Yerel kamera gözlemleri · Erişim kararı, gerçekleşmiş geçiş kanıtı değildir.</span>
       </footer>
     </>
   );

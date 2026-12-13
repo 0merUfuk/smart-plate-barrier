@@ -26,7 +26,7 @@ export function DecisionDistribution({ snapshot, readStatus }: Props) {
         <div className="distribution-placeholder">
           <span className="placeholder-icon"><Icon name="distribution" /></span>
           <p className="placeholder-title">Henüz erişim denemesi yok.</p>
-          <p className="text-secondary">Simülasyon bölümünden sentetik gözlem gönderebilirsiniz.</p>
+          <p className="text-secondary">Araç kameraya yaklaşınca ya da seri monitörde c komutuyla kayıt oluşur.</p>
         </div>
       ) : (
         <ul className="distribution-list" aria-label="Karar adetleri">

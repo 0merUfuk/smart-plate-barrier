@@ -28,6 +28,7 @@ class Store:
                     response TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 INSERT OR IGNORE INTO settings VALUES ('barrier', 'closed');
+                INSERT OR IGNORE INTO settings VALUES ('system_enabled', '1');
                 CREATE TABLE IF NOT EXISTS actions (
                     id INTEGER PRIMARY KEY, action TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS device_observations (
@@ -94,6 +95,7 @@ class Store:
                      "reason": r["reason"], "created_at": r["created_at"]}
                     for r in observations
                 ],
+                "system_enabled": self._system_enabled(db),
                 "device_last_seen": (
                     {"device_id": last_seen["device_id"], "at": last_seen["created_at"]} if last_seen else None
                 ),
@@ -125,6 +127,23 @@ class Store:
             if action != "none":
                 db.execute("INSERT INTO actions(action,created_at) VALUES (?,?)", (action, stamp))
             return result
+
+    @staticmethod
+    def _system_enabled(db):
+        row = db.execute("SELECT value FROM settings WHERE key='system_enabled'").fetchone()
+        return row is None or row[0] == "1"
+
+    def system_enabled(self):
+        """Otomatik algılama açık mı? Kapalıyken cihaz ultrasonik tetiklemeyi yok sayar."""
+        with self.connect() as db:
+            return self._system_enabled(db)
+
+    def set_system_enabled(self, enabled):
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be a boolean")
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('system_enabled', ?)", ("1" if enabled else "0",))
+        return {"system_enabled": enabled}
 
     def clear(self):
         with self.connect() as db:

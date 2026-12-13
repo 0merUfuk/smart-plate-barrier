@@ -25,6 +25,8 @@ export interface FakeBackend {
   deviceObservations: Record<string, unknown>[];
   /** /api/state device_last_seen değeri. */
   deviceLastSeen: { device_id: string; at: string } | null;
+  /** /api/state system_enabled değeri (otomatik algılama). */
+  systemEnabled: boolean;
   requests: { url: string; init?: RequestInit }[];
   /** true iken /api/state ağ hatası verir. */
   stateDown: boolean;
@@ -45,6 +47,7 @@ export function createFakeBackend(initial?: Partial<Pick<FakeBackend, "barrier" 
     events: initial?.events ?? [],
     deviceObservations: initial?.deviceObservations ?? [],
     deviceLastSeen: initial?.deviceLastSeen ?? null,
+    systemEnabled: true,
     requests: [],
     stateDown: false,
   } as unknown as FakeBackend;
@@ -63,6 +66,7 @@ export function createFakeBackend(initial?: Partial<Pick<FakeBackend, "barrier" 
         barrier: backend.barrier, allowed_plates: [...backend.allowed].sort(), events: [...backend.events], actions: [],
         device_observations: [...backend.deviceObservations],
         device_last_seen: backend.deviceLastSeen,
+        system_enabled: backend.systemEnabled,
       });
     }
     if (url === "/api/demo/scan") {
@@ -89,6 +93,11 @@ export function createFakeBackend(initial?: Partial<Pick<FakeBackend, "barrier" 
       payloads.set(id, payload);
       backend.events.unshift(event);
       return json(200, event);
+    }
+    if (url === "/api/system") {
+      if (typeof body.enabled !== "boolean") return json(400, { detail: "enabled must be a boolean" });
+      backend.systemEnabled = body.enabled;
+      return json(200, { system_enabled: backend.systemEnabled });
     }
     if (url === "/api/demo/clear") {
       const action = backend.barrier === "open_waiting_clear" ? "close" : "none";

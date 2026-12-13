@@ -5,9 +5,10 @@ import {
   decodePlateChange,
   decodeScanResult,
   decodeState,
+  decodeSystemResult,
   ProtocolError,
 } from "./decode";
-import type { ClearResult, Health, PlateChangeResult, ScanRequest, ScanResult, StateSnapshot } from "./types";
+import type { ClearResult, Health, PlateChangeResult, ScanRequest, ScanResult, StateSnapshot, SystemResult } from "./types";
 
 export type ApiErrorKind = "network" | "timeout" | "http" | "protocol";
 
@@ -100,4 +101,8 @@ export function postAddPlate(plate: string): Promise<ApiResult<PlateChangeResult
 
 export function postRemovePlate(plate: string): Promise<ApiResult<PlateChangeResult>> {
   return request(API_ENDPOINTS.PLATE_REMOVE, decodePlateChange, { plate });
+}
+
+export function postSystem(enabled: boolean): Promise<ApiResult<SystemResult>> {
+  return request(API_ENDPOINTS.SYSTEM, decodeSystemResult, { enabled });
 }
