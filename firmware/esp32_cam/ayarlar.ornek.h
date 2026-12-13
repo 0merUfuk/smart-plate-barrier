@@ -5,6 +5,6 @@
 const char* WIFI_SSID     = "WIFI_ADINIZ";
 const char* WIFI_PASSWORD = "WIFI_SIFRENIZ";
 
-// Sunucunun (FastAPI) çalıştığı bilgisayarın yerel IP adresi.
-// Windows'ta: komut isteminde "ipconfig" -> "IPv4 Adresi" satırı.
+// Yedek sunucu adresi. Kart, BASLAT.bat'ın yaptığı ağ yayınından sunucuyu normalde kendisi bulur;
+// yayın duyulmazsa bu adres kullanılır (Windows'ta "ipconfig" -> "IPv4 Adresi").
 const char* SERVER_HOST   = "http://192.168.1.50:8000";

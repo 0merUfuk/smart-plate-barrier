@@ -19,7 +19,7 @@ echo Acilmadi. Gorev cubugundaki "Plaka Sunucusu" ve "Dashboard" pencerelerine b
 pause & exit /b 1
 :ac
 echo.
-echo ESP32 kodundaki SERVER_HOST icin bu bilgisayarin IP adresi:
+echo ESP32 sunucuyu kendisi bulur. Bilgi icin bu bilgisayarin IP adresi:
 ipconfig | findstr /i "IPv4"
 start "" http://localhost:3000/
 timeout /t 8 >nul

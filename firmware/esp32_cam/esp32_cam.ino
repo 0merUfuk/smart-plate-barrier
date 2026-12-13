@@ -18,6 +18,7 @@
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include <WiFiUdp.h>
 
 // ==================== KULLANICI / AĞ AYARLARI ====================
 // Wi-Fi adı/şifresi ve sunucu adresi ayarlar.h dosyasındadır (GitHub'a gönderilmez).
@@ -74,6 +75,42 @@ bool sistem_acik = true;
 unsigned long son_ayar_okuma = 0;
 #define AYAR_OKUMA_MS 2000
 
+// ==================== SUNUCUYU OTOMATİK BULMA ====================
+// Bilgisayardaki sunucu (BASLAT.bat) yerel ağa 2 sn'de bir "SMART-BARRIER:8000" UDP yayını yapar.
+// Kart bunu duyunca gönderenin IP'sini kullanır; hotspot'ta IP değişse de kodu yeniden yüklemek gerekmez.
+// Yayın hiç duyulmazsa ayarlar.h içindeki SERVER_HOST kullanılır.
+#define KESIF_PORT 47800
+WiFiUDP kesifUdp;
+String sunucuAdresi = SERVER_HOST;
+
+void kesifPaketiniOku() {
+  int boy = kesifUdp.parsePacket();
+  if (boy <= 0) return;
+  char buf[48];
+  int n = kesifUdp.read(buf, sizeof(buf) - 1);
+  if (n <= 0) return;
+  buf[n] = 0;
+  String m(buf);
+  if (!m.startsWith("SMART-BARRIER:")) return;
+  String yeni = "http://" + kesifUdp.remoteIP().toString() + ":" + m.substring(14);
+  if (yeni != sunucuAdresi) {
+    sunucuAdresi = yeni;
+    Serial.printf("[KESIF] Sunucu bulundu: %s\n", sunucuAdresi.c_str());
+  }
+}
+
+void sunucuyuBekle(unsigned long ms) {
+  Serial.println("[KESIF] Sunucu yayini dinleniyor...");
+  unsigned long bas = millis();
+  String once = sunucuAdresi;
+  while (millis() - bas < ms) {
+    kesifPaketiniOku();
+    if (sunucuAdresi != once) return;
+    delay(50);
+  }
+  Serial.printf("[KESIF] Yayin duyulmadi, kullanilan adres: %s\n", sunucuAdresi.c_str());
+}
+
 // ==================== YARDIMCI FONKSİYONLAR ====================
 
 // Servonun fiziksel açıları (0-180). Maket montajında ölçüldü: 5 = kol yatay (kapalı), 90 = kol dik (açık).
@@ -125,7 +162,7 @@ float readDistanceCM() {
 void sendDeviceEvent(const String& event_type, const String& barrier_state) {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
-  String url = String(SERVER_HOST) + "/api/device/v1/events";
+  String url = sunucuAdresi + "/api/device/v1/events";
   http.begin(url);
   http.setTimeout(5000);
   http.addHeader("Content-Type", "application/json");
@@ -147,7 +184,7 @@ void sendDeviceEvent(const String& event_type, const String& barrier_state) {
 void sistemDurumunuOku() {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
-  http.begin(String(SERVER_HOST) + "/api/device/v1/config");
+  http.begin(sunucuAdresi + "/api/device/v1/config");
   http.setTimeout(1500);
   http.addHeader("Authorization", String("Bearer ") + AUTH_TOKEN);
   int code = http.GET();
@@ -356,6 +393,8 @@ void setup() {
   setupWiFi();
   web.on("/", webRoot); web.on("/jpg", webJpg); web.on("/set", webSet); web.on("/sifirla", webReset);
   web.begin();
+  kesifUdp.begin(KESIF_PORT);
+  sunucuyuBekle(5000);
   sistemDurumunuOku();
   // Açılışta kol fiziksel olarak kapalı konuma getirildi. Kart açık kol varken yeniden başladıysa
   // (ör. güç düşmesi) sunucu ve dijital ikiz hâlâ "açık" sanmasın diye kapalı durumu bildir.
@@ -395,7 +434,7 @@ void captureAndEvaluate() {
   Serial.printf("[KAMERA] Kare alindi: %u bayt, cozunurluk: %ux%u\n", fb->len, fb->width, fb->height);
 
   HTTPClient http;
-  String url = String(SERVER_HOST) + "/api/device/v1/observations";
+  String url = sunucuAdresi + "/api/device/v1/observations";
   http.begin(url);
   http.setTimeout(10000);
 
@@ -492,6 +531,7 @@ void captureAndEvaluate() {
 
 void loop() {
   web.handleClient();
+  kesifPaketiniOku();   // sunucunun IP'si değişirse yeni adrese geç
   // 1. Manuel seri port komutları: 'c' = fotoğraf çek ve değerlendir, 's' = sensör durumu, 'a' = kolu aç, 'k' = kolu kapat (test)
   if (Serial.available()) {
     char c = Serial.read();
