@@ -14,6 +14,6 @@ Rust durum çekirdeğinde `cargo test` 3/3 geçti. Windows x64 / Python 3.11 iç
 
 ESP32 Arduino derlemesi ve fiziksel kamera, sensör, servo testi bu ortamda yapılmadı. Rust testi kart üzerinde çalışma kanıtı değildir. Gerçek kamera doğruluğu ve OCR eşiği kalibrasyonu ölçülmedi.
 
-Yerel demo yalnızca loopback içindir. Eski ağ sunucusu betiği `scripts/windows/sunucu.bat` tüm arayüzlere bağlanır ve varsayılan cihaz belirtecini kullanabilir. Kimlik doğrulaması ve ağ güvenliği değerlendirilmeden çalıştırılmamalıdır. Sunum başlatıcısı `BASLAT.bat` bu betiği çağırmaz. Fiziksel bariyer bağlantısı için ekip alan sahiplerinin ayrı kabulü gerekir.
+`BASLAT.bat` fiziksel sistem için `scripts/windows/sunucu.bat` betiğini çalıştırır. Bu betik ESP32-CAM bağlanabilsin diye sunucuyu tüm ağ arayüzlerine açar ve sunucu keşif yayınını başlatır; cihaz uçları Bearer anahtarıyla korunur. Bu nedenle yalnızca güvenilen yerel ağda (ör. telefon erişim noktası) çalıştırılmalı ve varsayılan cihaz anahtarı `DEVICE_AUTH_TOKEN` ile değiştirilmelidir. TR/NON_TR operatör uçları bu modda da yalnızca aynı bilgisayardan (loopback) çağrılabilir. Donanımsız yalnızca yerel demo için `scripts/windows/sunucu_demo.bat` kullanılabilir.
 
 TR/NON_TR sınıfı biçime dayanır. Geçerli bir Türk biçimiyle eşleşen yabancı plaka ayırt edilemez. `82ABC123` kurgusal örnektir.

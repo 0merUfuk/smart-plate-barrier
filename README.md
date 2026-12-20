@@ -28,7 +28,7 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
 
 ### Yerel sunum
 
-Windows için Python 3.11, Node.js 24 ve npm 11 gerekir. `KURULUM.bat` dosyasını bir kez, ardından `BASLAT.bat` dosyasını çalıştırın. Başlatıcı yerel FastAPI ve dashboard'u açar. Tarayıcıda http://127.0.0.1:3000 adresini kullanın.
+Windows için Python 3.11, Node.js 24 ve npm 11 gerekir. `KURULUM.bat` dosyasını bir kez, ardından `BASLAT.bat` dosyasını çalıştırın. Başlatıcı FastAPI sunucusunu (ESP32 ağ keşfiyle) ve dashboard'u açar. Tarayıcıda http://127.0.0.1:3000 adresini kullanın.
 
 Seçilen `82 ABC 123` örneği, baskı sayfası ve macOS/Linux kurulum komutları [sunum rehberindedir](docs/tr-non-tr.md). Bu kurgusal plaka geçersiz il koduyla NON_TR biçimini gösterir. Sistem gerçek tescil ülkesini doğrulamaz.
 

@@ -10,7 +10,7 @@ Her sınıf kendi izin listesinde tam eşleşmeyle kontrol edilir. ALLOW izin, D
 
 ## Sunum
 
-1. Windows'ta Python 3.11 ve Node.js 24/npm 11 ile `KURULUM.bat`, ardından `BASLAT.bat` çalıştırın. Başlatıcı yerel demo sunucusunu açar.
+1. Windows'ta Python 3.11 ve Node.js 24/npm 11 ile `KURULUM.bat`, ardından `BASLAT.bat` çalıştırın. Başlatıcı ESP32 bağlantısına açık sunucuyu ve dashboard'u başlatır; donanımsız yalnızca yerel demo için `scripts/windows/sunucu_demo.bat` kullanılabilir.
 2. `http://127.0.0.1:3000` adresinde Plaka okuma ve izin kontrolü kartını açın.
 3. [82 ABC 123 görselini](demo-plates/82-ABC-123.jpg) seçip “Görüntüyü oku” düğmesine basın. Beklenen sınıf NON_TR, karar DENY.
 4. NON_TR listesine `82ABC123` ekleyip aynı görseli yeniden okutun. Beklenen karar ALLOW. Listeden silerek DENY sonucunu tekrar gösterebilirsiniz.
