@@ -1,0 +1,5 @@
+fastapi==0.162.0
+uvicorn==0.54.0
+python-multipart==0.0.33
+opencv-python-headless==5.0.0.93
+fast-plate-ocr[onnx]==1.1.0

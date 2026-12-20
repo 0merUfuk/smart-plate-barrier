@@ -1,5 +1,6 @@
 "use client";
 
+import { PlateRoutingPanel } from "../../components/plate-routing-panel";
 import { Barrier3DModel, type ConnectionStatus } from "../../components/barrier-3d-model";
 import { Icon } from "../../components/icon";
 import { PageHeader } from "../../components/page-header";
@@ -50,6 +51,7 @@ export function Dashboard() {
           </div>
           <Barrier3DModel snapshot={d.snapshot} connection={connection} />
         </Card>
+        <Card id="plaka-siniflandirma" titleId="routing-title" className="plates-card"><h2 id="routing-title">Plaka okuma ve izin kontrolü</h2><PlateRoutingPanel /></Card>
         <SummaryCards snapshot={d.snapshot} readStatus={d.readStatus} />
         <DecisionDistribution snapshot={d.snapshot} readStatus={d.readStatus} />
         <AccessAttempts snapshot={d.snapshot} readStatus={d.readStatus} />

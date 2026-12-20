@@ -23,9 +23,9 @@ if not exist ".venv-ocr\Scripts\python.exe" (
 )
 echo [2/4] Python paketleri kuruluyor (birkac dakika)...
 ".venv-ocr\Scripts\python.exe" -m pip install --upgrade pip > kurulum_log.txt 2>&1
-".venv-ocr\Scripts\python.exe" -m pip install fastapi "uvicorn[standard]" python-multipart opencv-python-headless "fast-plate-ocr[onnx]" >> kurulum_log.txt 2>&1 || (echo PAKET KURULUM HATASI - kurulum_log.txt dosyasina bakin & pause & exit /b 1)
+".venv-ocr\Scripts\python.exe" -m pip install -r requirements-ocr.txt >> kurulum_log.txt 2>&1 || (echo PAKET KURULUM HATASI - kurulum_log.txt dosyasina bakin & pause & exit /b 1)
 echo [3/4] Plaka okuma modeli indiriliyor...
-".venv-ocr\Scripts\python.exe" -c "from backend.ocr import get_ocr_engine; get_ocr_engine('fast-plate-ocr'); print('MODEL HAZIR')" >> kurulum_log.txt 2>&1 || (echo MODEL INDIRILEMEDI - kurulum_log.txt dosyasina bakin & pause & exit /b 1)
+".venv-ocr\Scripts\python.exe" -m scripts.prepare_ocr_model >> kurulum_log.txt 2>&1 || (echo MODEL INDIRILEMEDI - kurulum_log.txt dosyasina bakin & pause & exit /b 1)
 
 echo [4/4] Dashboard kuruluyor ve derleniyor...
 where npm >nul 2>&1 || (echo Node.js bulunamadi. nodejs.org adresinden LTS surumunu kurun, sonra bu dosyayi tekrar acin. & pause & exit /b 1)

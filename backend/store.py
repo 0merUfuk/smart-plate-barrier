@@ -1,9 +1,11 @@
 import json
+import math
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from .domain import barrier_transition, decide, normalize_plate, PLATE, validate_observation, CONFIDENCE_THRESHOLD
+from .domain import barrier_transition, decide, normalize_plate, validate_observation, CONFIDENCE_THRESHOLD
+from .plate_routing import classify_plate, normalize_non_tr_plate
 
 DEMO_PLATES = ("34DMO01", "06TST02")
 
@@ -23,6 +25,7 @@ class Store:
         with self.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS allowed (plate TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS non_tr_allowed (plate TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS events (
                     request_id TEXT PRIMARY KEY, payload TEXT NOT NULL,
                     response TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -87,6 +90,7 @@ class Store:
                 "mode": "simulation", "real_ocr": False, "physical_hardware": False,
                 "barrier": db.execute("SELECT value FROM settings WHERE key='barrier'").fetchone()[0],
                 "allowed_plates": [r[0] for r in db.execute("SELECT plate FROM allowed ORDER BY plate")],
+                "non_tr_allowed_plates": [r[0] for r in db.execute("SELECT plate FROM non_tr_allowed ORDER BY plate")],
                 "events": [json.loads(r[0]) for r in events],
                 "actions": [dict(r) for r in db.execute("SELECT * FROM actions ORDER BY id DESC LIMIT 20")],
                 "device_observations": [
@@ -99,6 +103,25 @@ class Store:
                 "device_last_seen": (
                     {"device_id": last_seen["device_id"], "at": last_seen["created_at"]} if last_seen else None
                 ),
+            }
+
+    def routing_snapshot(self):
+        """Recent device observations only; never infer a physical passage."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT response_json FROM device_observations ORDER BY created_at DESC, rowid DESC LIMIT 50"
+            ).fetchall()
+            observations = [json.loads(row[0]) for row in rows]
+            return {
+                "observations": [
+                    {key: item.get(key) for key in (
+                        "device_id", "session_id", "request_id", "plate", "decision", "reason", "confidence",
+                        "server_time", "plate_classification", "routing_mode"
+                    )}
+                    for item in observations
+                ],
+                "tr_allowed_plates": [r[0] for r in db.execute("SELECT plate FROM allowed ORDER BY plate")],
+                "non_tr_allowed_plates": [r[0] for r in db.execute("SELECT plate FROM non_tr_allowed ORDER BY plate")],
             }
 
     def scan(self, data):
@@ -155,16 +178,25 @@ class Store:
                 db.execute("INSERT INTO actions(action,created_at) VALUES (?,?)", (action, self.now()))
             return dict(barrier=state, barrier_action=action, mode="simulation")
 
-    def change_plate(self, text, add=True):
-        plate = normalize_plate(text)
-        if not PLATE.fullmatch(plate):
-            raise ValueError("unsupported plate format")
+    def change_plate(self, text, add=True, plate_type="TR"):
+        if plate_type not in ("TR", "NON_TR"):
+            raise ValueError("plate_type must be TR or NON_TR")
+        if plate_type == "TR":
+            plate = normalize_plate(text).replace("-", "")
+            if classify_plate(plate) != "TR":
+                raise ValueError("unsupported standard TR plate format")
+            table = "allowed"
+        else:
+            plate = normalize_non_tr_plate(text)
+            if classify_plate(plate) == "TR":
+                raise ValueError("NON_TR plate matches Turkish format; format alone cannot distinguish it")
+            table = "non_tr_allowed"
         with self.connect() as db:
             if add:
-                db.execute("INSERT OR IGNORE INTO allowed VALUES (?)", (plate,))
+                db.execute(f"INSERT OR IGNORE INTO {table} VALUES (?)", (plate,))
             else:
-                db.execute("DELETE FROM allowed WHERE plate=?", (plate,))
-        return {"plate": plate, "added": add}
+                db.execute(f"DELETE FROM {table} WHERE plate=?", (plate,))
+        return {"plate": plate, "added": add, "plate_type": plate_type}
 
     def record_device_observation(self, device_id, session_id, request_id, image_sha256, ocr_result):
         with self.connect() as db:
@@ -183,23 +215,25 @@ class Store:
             raw_text = getattr(ocr_result, "raw_text", "")
             norm_text = getattr(ocr_result, "normalized_text", "")
             confidence = float(getattr(ocr_result, "confidence", 0.0))
+            confidence_valid = math.isfinite(confidence) and 0 <= confidence <= 1
+            if not confidence_valid:
+                confidence = 0.0
             ocr_status = getattr(ocr_result, "status", "unreadable")
             ocr_error = getattr(ocr_result, "error", None)
-
+            routed_type = classify_plate(norm_text) if ocr_status == "ok" and confidence_valid and confidence >= CONFIDENCE_THRESHOLD else "UNKNOWN"
             if ocr_status == "error":
                 decision, reason = "error", ocr_error or "ocr_error"
-            elif ocr_status == "unreadable" or not norm_text:
+            elif ocr_status != "ok" or not norm_text:
                 decision, reason = "unreadable", ocr_error or "unreadable"
-            elif not PLATE.fullmatch(norm_text):
-                decision, reason = "unreadable", "invalid_plate_format"
-            elif confidence < CONFIDENCE_THRESHOLD:
+            elif not confidence_valid or confidence < CONFIDENCE_THRESHOLD:
                 decision, reason = "unreadable", "low_confidence"
+            elif routed_type == "UNKNOWN":
+                decision, reason = "unreadable", "invalid_plate_format"
             else:
-                allowed = {r[0] for r in db.execute("SELECT plate FROM allowed")}
-                if norm_text not in allowed:
-                    decision, reason = "deny", "not_in_allowlist"
-                else:
-                    decision, reason = "allow", "exact_match"
+                norm_text = normalize_plate(norm_text).replace("-", "")
+                table = "allowed" if routed_type == "TR" else "non_tr_allowed"
+                match = db.execute(f"SELECT 1 FROM {table} WHERE plate=?", (norm_text,)).fetchone()
+                decision, reason = ("allow", "exact_match") if match else ("deny", "not_in_allowlist")
 
             stamp = self.now()
             res = {
@@ -214,6 +248,7 @@ class Store:
                 "duplicate": False,
                 "server_time": stamp,
             }
+            res["plate_classification"] = {"plate_type": routed_type, "method": "format"}
 
             db.execute(
                 """

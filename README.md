@@ -26,27 +26,21 @@ Sistem; araç plakalarını kamera ile okuyan, sunucu tarafında yapay zeka (OCR
 
 ## Hızlı Başlangıç
 
-### Windows'ta çalıştırma (sunum bilgisayarı)
-Gerekenler: [Python 3.10+](https://www.python.org/downloads/) (kurulumda "Add python.exe to PATH" işaretli) ve [Node.js LTS](https://nodejs.org/).
+### Yerel sunum
 
-1. `KURULUM.bat` dosyasını **bir kere** çalıştırın. Python sanal ortamını (`.venv-ocr`), OCR modelini ve dashboard'u kurar; çıktı `kurulum_log.txt` dosyasına yazılır.
-2. Her kullanımda `BASLAT.bat` dosyasına çift tıklayın. FastAPI sunucusu (port 8000) ve dashboard (port 3000) küçültülmüş pencerelerde açılır, tarayıcıda `http://localhost:3000` açılır ve bu bilgisayarın IP adresi gösterilir.
-3. ESP32-CAM: `firmware/esp32_cam/ayarlar.ornek.h` dosyasını aynı klasörde `ayarlar.h` adıyla kopyalayın; Wi-Fi adı/şifresi ve `SERVER_HOST` (2. adımda gösterilen IP) değerlerini yazıp `esp32_cam.ino` dosyasını yükleyin. `ayarlar.h` GitHub'a gönderilmez.
+Windows için Python 3.11, Node.js 24 ve npm 11 gerekir. `KURULUM.bat` dosyasını bir kez, ardından `BASLAT.bat` dosyasını çalıştırın. Başlatıcı yerel FastAPI ve dashboard'u açar. Tarayıcıda http://127.0.0.1:3000 adresini kullanın.
 
-İlk açılışta Windows Güvenlik Duvarı Python için izin isterse **Özel ağlar**'a izin verin; aksi hâlde ESP32 sunucuya ulaşamaz.
+Seçilen `82 ABC 123` örneği, baskı sayfası ve macOS/Linux kurulum komutları [sunum rehberindedir](docs/tr-non-tr.md). Bu kurgusal plaka geçersiz il koduyla NON_TR biçimini gösterir. Sistem gerçek tescil ülkesini doğrulamaz.
 
-### Mod A: Cihaz ve OCR sunucusu prototipi
+### Mod A: Yerel OCR sunucusu
+
 ```bash
-# 1. Sanal ortamı etkinleştirin ve FastAPI sunucusunu başlatın
-.venv-ocr/bin/uvicorn backend.fastapi_app:app --host 0.0.0.0 --port 8000
-
-# 2. Ayrı bir terminalde Web Dashboard'u başlatın
+.venv-ocr/bin/python -m uvicorn backend.fastapi_app:app --host 127.0.0.1 --port 8000
+# Ayrı terminalde
 cd web && npm run dev
-# Tarayıcıda: http://localhost:3000
-
-# 3. 10 Plakalı Uçtan Uca Simülasyonu Çalıştırın
-.venv-ocr/bin/python -m experiments.simulate_device
 ```
+
+Kurulum ve model doğrulama adımları [sunum rehberinde](docs/tr-non-tr.md) bulunur. ESP32 kaynakları ve donanım rehberi depoda korunur. Yerel demo donanıma bağlanmaz. Fiziksel kabul testi ekipçe ayrıca yapılmalıdır.
 
 ### Mod B: Bağımlılıksız Yerel Demo Sunucusu
 ```bash
@@ -59,19 +53,13 @@ python3 -m backend.server
 ## Doğrulama ve Testler
 
 ```bash
-# 1. Standart Python birim testleri (59 test)
-python3 -m unittest discover -s tests -v
-
-# 2. OCR ve FastAPI testleri (Sanal ortamda tüm testler)
-.venv-ocr/bin/coverage run -m unittest discover -s tests && .venv-ocr/bin/coverage report -m
-
-# 3. Web Dashboard testleri ve derlemesi
+.venv-ocr/bin/python -m unittest discover -s tests
+.venv-ocr/bin/python -m experiments.evaluate_decisions
+.venv-ocr/bin/python -m compileall -q backend experiments scripts tests
 cd web && npm test && npm run lint && npm run typecheck && npm run build
 ```
 
-- **59 Python birim testi** hatasız geçmektedir (son kapsam ölçümü 54 testle %96 idi).
-- **9 Vitest arayüz testi** (0 lint uyarısı, 0 tip hatası).
-- GitHub Actions CI üzerinde Python 3.10, Python 3.12 ve Rust kontrolleri doğrulanmıştır.
+OCR testinin çalışması için yerel model gerekir. Model ve kurulum ayrıntıları [sunum rehberindedir](docs/tr-non-tr.md). CI tanımı ve gerçek cihaz kabulü ayrı doğrulamalardır.
 
 ---
 
@@ -85,7 +73,7 @@ cd web && npm test && npm run lint && npm run typecheck && npm run build
 | `experiments/` | Bounding-box kırpıcı (`crop_plate.py`), örnek üretici ve 10 plakalı simülasyon |
 | `hardware/` | Elektriksel doğrulama notları ve güvenlik sınırları |
 | `docs/` | Entegrasyon rehberi, API sözleşmesi (`api.md`), masaüstü rehberi (`bench-guide.md`) ve teknik kararlar |
-| `tests/` | 59 adet otomatik birim ve entegrasyon testi |
+| `tests/` | otomatik birim ve entegrasyon testleri |
 
 ## Mimari kararlar
 
@@ -124,3 +112,7 @@ Yerel HTTP adaptöründe üretim kimlik doğrulaması yoktur. Varsayılan bağla
 127.0.0.1'dir. Bu sunucuyu internete açma veya gerçek bariyere bağlama.
 
 Bkz. [prototip kapsamı](CLOSURE.md).
+
+TR/NON_TR deney ve kullanım planı için [docs/tr-non-tr.md](docs/tr-non-tr.md) dosyasına bakın.
+
+[Teslim doğrulaması ve açık sınırlar](docs/teslim-dogrulama.md)

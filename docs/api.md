@@ -11,15 +11,17 @@ Sistem iki uç kümesini destekler:
 
 ## 1. Demo uçları (Simülasyon ve tarayıcı)
 
-Maksimum gövde 8192 bayt. Yerel demo tarayıcısı içindir; üretim veya cihaz yetkilendirmesi değildir.
+Yerel demo tarayıcısı içindir; üretim veya cihaz yetkilendirmesi değildir. JPEG yükleme sınırı 512.000 bayttır.
 
 | Yöntem | Yol | İşlev |
 |---|---|---|
 | GET | `/api/health` | Sürüm ve çalışma modu |
 | GET | `/api/state` | İzinli plakalar, bariyer durumu, son 50 sentetik gözlem, son 50 kamera gözlemi ve 20 hareket |
+| GET | `/api/plate-routing` | Yerel TR/NON_TR listeleri ve son OCR gözlemleri |
+| POST | `/api/demo/plate-image` | Yerel OCR demosu, ham `image/jpeg` |
 | POST | `/api/demo/scan` | Sentetik OCR gözlemi |
 | POST | `/api/demo/clear` | Manuel alan boşluğu doğrulaması |
-| POST | `/api/plates/add` | Sentetik izinli plaka ekleme |
+| POST | `/api/plates/add` | İzinli plaka ekleme; isteğe bağlı `plate_type` TR veya NON_TR, varsayılan TR |
 | POST | `/api/plates/remove` | İzinli plaka silme |
 | POST | `/api/system` | Otomatik algılamayı aç/kapat: `{"enabled": true\|false}` → `{"system_enabled": ...}`; boolean değilse 400 |
 | GET | `/api/son-goruntu` | Cihazdan gelen son kamera karesi (`image/jpeg`); henüz yoksa 404 |
@@ -92,12 +94,12 @@ Cihaz belleğini ve akışını kolaylaştırmak için iki taşıma biçimi dest
   - `image`: JPEG dosya verisi
 
 #### Karar mantığı
-1. Görüntü boyutu ve kod çözümü denetlenir (bozuk/boş veriye `error`).
-2. OCR çalıştırılır; karakter güven ortalaması hesaplanır (dolgu karakterleri güven skoruna dahil edilmez).
-3. Biçim denetimi (`PLATE` regex) ve güven eşiği (`CONFIDENCE_THRESHOLD = 0.85`) uygulanır.
-4. Geçerli biçim ve yüksek güvende SQLite `allowed` tablosunda tam eşleşme aranır.
-5. Sonuç: `allow` (`exact_match`), `deny` (`not_in_allowlist`), `unreadable` veya `error`.
-   Sunucu asla motor eylem komutu (`barrier_action`) dayatmaz; kararı ve sebebi döner.
+1. Görüntü çözülür, OCR çalıştırılır.
+2. `plate_classification.plate_type`, standart sivil TR biçimine göre TR, diğer geçerli Latin harf/rakam dizilerinde NON_TR, belirsiz okumada UNKNOWN döner.
+3. Güven eşiği 0.85'tir. Düşük güven ve geçersiz okuma izin alamaz.
+4. İlgili sınıfın SQLite izin listesinde tam eşleşme aranır. Sonuç `allow`, `deny`, `unreadable` veya `error` olur.
+
+Biçim ülke tescilini doğrulamaz. Özel ve geçici plakalar kapsam dışıdır. Ayrıntılar [sunum rehberindedir](tr-non-tr.md).
 
 #### Tekilleştirme ve çakışma (Idempotency)
 - Aynı `(device_id, session_id, request_id)` ve aynı görüntü hash'i (`image_sha256`) yeniden gelirse mevcut karar `duplicate: true` olarak döner.
@@ -115,6 +117,7 @@ Cihaz belleğini ve akışını kolaylaştırmak için iki taşıma biçimi dest
   "plate": "34DMO01",
   "confidence": 0.942,
   "duplicate": false,
+  "plate_classification": {"plate_type": "TR", "method": "format"},
   "server_time": "2026-11-01T15:30:00.123Z",
   "ocr": {
     "engine": "fast-plate-ocr",

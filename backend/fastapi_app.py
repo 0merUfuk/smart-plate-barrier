@@ -7,8 +7,10 @@ while preserving backwards-compatible demo endpoints.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -17,12 +19,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .domain import normalize_plate, PLATE, validate_observation
+from .domain import validate_observation
 from .ocr import BasePlateOCR, get_ocr_engine
 from .store import Conflict, Store
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DB = str(ROOT / "data" / "demo.sqlite3")
+DEFAULT_DB = os.environ.get("PLATE_DB_PATH", str(ROOT / "data" / "demo.sqlite3"))
 MAX_JPEG_BYTES = 512_000  # 500 KB limit for embedded camera capture
 DEVICE_AUTH_TOKEN = os.environ.get("DEVICE_AUTH_TOKEN", "smart-barrier-device-key-2026")
 # Sabit kamera: plaka hep kadrajın aynı yerinde. PLATE_ROI="x0,y0,x1,y1" ile bu bölge kırpılıp OCR'a verilir.
@@ -33,7 +35,7 @@ def _env_roi():
         return r if r and len(r) == 4 else None
     except ValueError:
         return None
-LAST_IMAGE = ROOT / "data" / "son_goruntu.jpg"
+LAST_IMAGE = Path(os.environ.get("PLATE_LAST_IMAGE_PATH", str(ROOT / "data" / "son_goruntu.jpg")))
 AYNA = os.environ.get("AYNA", "0") == "1"
 
 
@@ -76,7 +78,7 @@ def _plaka_oku(engine, image_bytes, roi):
     """Görüntüyü düzeltir, plakayı kadrajda yatay bantlar halinde arar, en güvenilir okumayı döndürür."""
     import cv2
     import numpy as np
-    from .domain import PLATE
+    from .plate_routing import classify_plate
     img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         return engine.recognize(image_bytes)
@@ -92,14 +94,14 @@ def _plaka_oku(engine, image_bytes, roi):
         if r.status == "ok":
             return r
     full = engine.recognize(img)
-    if full.status == "ok" and PLATE.match(full.normalized_text):
+    if full.status == "ok" and classify_plate(full.normalized_text) != "UNKNOWN":
         return full
     best = None
     for crop in _plaka_adaylari(img):
         if crop.size == 0:
             continue
         r = engine.recognize(crop)
-        if r.status == "ok" and PLATE.match(r.normalized_text) and (best is None or r.confidence > best.confidence):
+        if r.status == "ok" and classify_plate(r.normalized_text) != "UNKNOWN" and (best is None or r.confidence > best.confidence):
             best = r
             if best.confidence >= 0.97:
                 return best
@@ -190,11 +192,42 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
     def demo_clear():
         return store.clear()
 
+    def require_local_operator(request: Request):
+        try:
+            local = ipaddress.ip_address(request.client.host).is_loopback if request.client else False
+        except ValueError:
+            local = False
+        if not local:
+            raise HTTPException(status_code=403, detail="local operator access required")
+
+    @app.post("/api/demo/plate-image")
+    async def demo_plate_image(request: Request):
+        require_local_operator(request)
+        if request.headers.get("content-type", "").split(";")[0].lower() != "image/jpeg":
+            raise HTTPException(status_code=415, detail="JPEG image required")
+        image = await request.body()
+        if not image or len(image) > MAX_JPEG_BYTES:
+            raise HTTPException(status_code=400, detail="empty or oversized JPEG")
+        result = _plaka_oku(ocr_engine, image, None)
+        return store.record_device_observation(
+            "local-demo", "presentation", uuid.uuid4().hex,
+            hashlib.sha256(image).hexdigest(), result,
+        )
+
+    @app.get("/api/plate-routing")
+    def get_plate_routing(request: Request):
+        require_local_operator(request)
+        return {**store.routing_snapshot(), "routing_mode": "format"}
+
     @app.post("/api/plates/add")
     async def add_plate(request: Request):
         try:
             body = await request.json()
-            return store.change_plate(body.get("plate"), add=True)
+            if not isinstance(body, dict):
+                raise ValueError("JSON object required")
+            if body.get("plate_type", "TR") != "TR":
+                require_local_operator(request)
+            return store.change_plate(body.get("plate"), add=True, plate_type=body.get("plate_type", "TR"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -202,7 +235,11 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
     async def remove_plate(request: Request):
         try:
             body = await request.json()
-            return store.change_plate(body.get("plate"), add=False)
+            if not isinstance(body, dict):
+                raise ValueError("JSON object required")
+            if body.get("plate_type", "TR") != "TR":
+                require_local_operator(request)
+            return store.change_plate(body.get("plate"), add=False, plate_type=body.get("plate_type", "TR"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -302,7 +339,7 @@ def create_app(db_path: str = DEFAULT_DB, ocr_engine: BasePlateOCR | None = None
                 "model": ocr_res.model_name,
                 "latency_ms": ocr_res.latency_ms,
                 "raw_text": ocr_res.raw_text,
-                "country_hint": ocr_res.country_hint,
+                "country_hint": None,
             }
             return record
         except Conflict as exc:
