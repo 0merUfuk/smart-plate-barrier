@@ -82,3 +82,27 @@ class RoutingAPITests(unittest.TestCase):
                     "plate": "82 ABC 123", "plate_type": "NON_TR"}).status_code, 200)
                 allowed = client.post("/api/demo/plate-image", content=image, headers=headers).json()
                 self.assertEqual(allowed["decision"], "allow")
+
+
+@unittest.skipUnless(AVAILABLE, "FastAPI and OCR dependencies required")
+class PartialReadTests(unittest.TestCase):
+    def test_partial_tr_read_does_not_become_non_tr(self):
+        """Tüm karede eksik okunan TR plaka (06TST) NON_TR sayılıp izinli aracı reddetmemeli."""
+        import numpy as np
+        from backend import fastapi_app
+
+        def res(text, conf=.99):
+            return SimpleNamespace(raw_text=text, normalized_text=text, confidence=conf, status="ok",
+                                   country_hint=None, country_prob=None, error=None, engine="fake",
+                                   model_name="fake", latency_ms=1, plate_localized=True)
+
+        class OCR:
+            def recognize(self, image, roi=None):
+                return res("06TST02") if getattr(image, "shape", (0, 0))[1] < 640 else res("06TST")
+
+        frame = np.zeros((480, 640, 3), np.uint8)
+        frame[200:260, 150:450] = 255
+        ok, jpg = cv2.imencode(".jpg", frame)
+        with tempfile.TemporaryDirectory() as tmp:
+            fastapi_app.LAST_IMAGE = Path(tmp) / "son.jpg"
+            self.assertEqual(fastapi_app._plaka_oku(OCR(), jpg.tobytes(), None).normalized_text, "06TST02")

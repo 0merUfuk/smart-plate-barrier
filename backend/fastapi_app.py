@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .domain import validate_observation
+from .domain import CONFIDENCE_THRESHOLD, validate_observation
 from .ocr import BasePlateOCR, get_ocr_engine
 from .store import Conflict, Store
 
@@ -93,19 +93,37 @@ def _plaka_oku(engine, image_bytes, roi):
         r = engine.recognize(img, roi=roi)
         if r.status == "ok":
             return r
+    # Türk biçimine uyan okuma önceliklidir: TR plakanın eksik okunmuş hâli (ör. "06TST")
+    # NON_TR biçimine de uyduğu için, önce tüm adaylarda geçerli bir TR okuması aranır.
     full = engine.recognize(img)
-    if full.status == "ok" and classify_plate(full.normalized_text) != "UNKNOWN":
+    if full.status == "ok" and classify_plate(full.normalized_text) == "TR":
         return full
-    best = None
+    best_tr = best_other = None
+    if full.status == "ok" and classify_plate(full.normalized_text) == "NON_TR":
+        il = full.normalized_text[:2]
+        # Yalnız TR il koduyla başlayan (eksik okunmuş olabilecek) yabancı okumalarda kırpıntılara bakılır.
+        if not (il.isdigit() and 1 <= int(il) <= 81):
+            return full
+        best_other = full
     for crop in _plaka_adaylari(img):
         if crop.size == 0:
             continue
         r = engine.recognize(crop)
-        if r.status == "ok" and classify_plate(r.normalized_text) != "UNKNOWN" and (best is None or r.confidence > best.confidence):
-            best = r
-            if best.confidence >= 0.97:
-                return best
-    return best if best is not None else full
+        if r.status != "ok":
+            continue
+        kind = classify_plate(r.normalized_text)
+        if kind == "TR":
+            if best_tr is None or r.confidence > best_tr.confidence:
+                best_tr = r
+                if best_tr.confidence >= 0.97:
+                    return best_tr
+        elif kind == "NON_TR" and (best_other is None or r.confidence > best_other.confidence):
+            best_other = r
+    if best_tr is not None and best_tr.confidence >= CONFIDENCE_THRESHOLD:
+        return best_tr
+    if best_other is not None and best_other.confidence >= CONFIDENCE_THRESHOLD:
+        return best_other
+    return best_tr or best_other or full
 
 
 class ObservationMetadata(BaseModel):
